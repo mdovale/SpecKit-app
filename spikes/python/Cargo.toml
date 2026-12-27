@@ -1,0 +1,25 @@
+# Prototype Python binding for the spike host and renderer. Not a product.
+[workspace]
+
+[package]
+name = "spike-python"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "spike_python"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["extension-module"]
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+pyo3 = { version = "0.30.1", default-features = false, features = ["macros"] }
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip keeps every f64 exact through session.json.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+spike-format = { path = "../format" }
+spike-host = { path = "../host" }
+spike-render = { path = "../render" }
