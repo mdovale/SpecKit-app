@@ -17,3 +17,15 @@ ttf-parser = "0.25.1"
 [dev-dependencies]
 serde_json.workspace = true
 sha2 = "0.11.3"
+
+[[example]]
+name = "render_figure"
+path = "examples/render_figure.rs"
+
+[[example]]
+name = "print_report"
+path = "examples/print_report.rs"
+
+[[example]]
+name = "time_render"
+path = "examples/time_render.rs"
