@@ -1,0 +1,149 @@
+# ==============================
+# OS / editor junk
+# ==============================
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*.swn
+*.bak
+*~
+
+# ==============================
+# Workspace files
+# ==============================
+*.code-workspace
+
+# ==============================
+# Local links and private planning
+# ==============================
+/.cursor/
+/AGENTS.md
+/CLAUDE.md
+/docs/handoffs
+/BLUEPRINT.md
+/kickstart.md
+/BACKLOG.md
+/RESEARCH_NOTES.md
+
+# ==============================
+# Local data and records
+# ==============================
+/data/
+/local/
+/records/
+*.npy
+*.npz
+*.h5
+*.hdf5
+*.pkl
+*.speckitsession
+*.env
+.env
+.env.*
+!.env.example
+
+# ==============================
+# Python cache / packaging
+# ==============================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.dylib
+*.dll
+.Python
+.venv/
+venv/
+env/
+ENV/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.hypothesis/
+.ipynb_checkpoints/
+
+# ==============================
+# Rust
+# ==============================
+target/
+**/*.rs.bk
+
+# ==============================
+# Swift / Xcode / macOS
+# ==============================
+.build/
+**/.swiftpm/xcode/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xccheckout
+*.xcscmblueprint
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM
+*.dSYM.zip
+*.xcarchive
+
+# ==============================
+# WinUI / .NET
+# ==============================
+# Keep Rust src/bin/ visible.
+**/[Bb]in/Debug/
+**/[Bb]in/Release/
+**/[Bb]in/x64/
+**/[Bb]in/ARM64/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.rsuser
+AppPackages/
+BundleArtifacts/
+*.appx
+*.appxbundle
+*.msix
+*.msixbundle
+artifacts/
+
+# ==============================
+# Web / Node / wasm-pack
+# ==============================
+node_modules/
+.npm/
+.pnpm-store/
+**/.yarn/cache/
+**/.yarn/unplugged/
+.pnp.*
+.cache/
+.parcel-cache/
+.vite/
+.turbo/
+.wasm-pack.log
+
+# ==============================
+# Shared build and packaging outputs
+# ==============================
+build/
+dist/
+out/
+*.log
+*.prof
