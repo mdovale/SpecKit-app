@@ -5,4 +5,9 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Raw deflate inflate with a byte cap. The zip reader stops at the declared
+# uncompressed size, so a member that expands past that size would be hidden.
+flate2 = { version = "1.2.0", default-features = false, features = ["rust_backend"] }
+sha2 = "0.11.3"
 spike-format.workspace = true
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
