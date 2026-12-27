@@ -1,0 +1,7 @@
+# Pyodide 314.0.8 ships Python 3.14.2 with these versions. Desktop engines
+# pin the same ones so that a session can move between platforms and still
+# match its version pins. SpecKit is installed separately from a wheel
+# identified by its SHA-256, because its version string alone is ambiguous.
+numpy==2.4.6
+scipy==1.18.0
+matplotlib==3.10.8

@@ -10,6 +10,7 @@ versions do not promise to read.
 | `format/` | Can one set of types describe the session and the figure page? |
 | `host/` | Can one Rust library check imports, write sessions and reject stale replies on native targets and WebAssembly? |
 | `render/` | Can one CPU renderer draw the same page to PNG, SVG and PDF? |
+| `engine/` | Can one Python adapter serve SpecKit's arrays to every platform and name the backend that ran? |
 
 The [SpecKit Python library](https://github.com/mdovale/SpecKit) computes
 every spectral array, the uncertainty and the plan digest. The Rust code
@@ -24,4 +25,12 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build --workspace --target wasm32-unknown-unknown
+```
+
+The engine tests need Python 3.14.2, `pytest`, a SpecKit wheel that has
+`SpectrumResult.asd_dev`, and one of the two requirements files. Run them
+once with Numba and once without:
+
+```sh
+python -m pytest engine/tests -q
 ```
