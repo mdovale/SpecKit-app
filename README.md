@@ -6,6 +6,7 @@ spectrum changes, how uncertain each estimate is, and how to reproduce it
 in Python.
 
 **Status:** design stage. There is no app to install or build yet.
+Early [prototypes](spikes/README.md) test packaging and file portability.
 The [SpecKit Python library](https://github.com/mdovale/SpecKit) is available
 separately and computes every spectral result.
 

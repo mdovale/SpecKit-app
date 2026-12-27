@@ -1,0 +1,15 @@
+# Prototypes for the packaging and portability tests. Not a product build.
+[workspace]
+resolver = "3"
+members = ["format", "host", "render"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+spike-format = { path = "format" }
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip keeps every f64 exact through session.json.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
