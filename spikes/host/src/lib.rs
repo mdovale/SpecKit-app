@@ -13,6 +13,7 @@ pub mod import;
 mod import_error;
 mod npy;
 pub mod request;
+pub mod session;
 mod wav;
 mod zip_bytes;
 
@@ -25,4 +26,8 @@ pub use import::{
 };
 pub use request::{
     AcceptOk, Ledger, REQUEST_SCHEMA, Rejection, Reply, RequestId, RequestKind, StoredResult,
+};
+pub use session::{
+    LinkedStatus, PinComparison, PinMismatch, Session, SessionError, SessionLimits, compare_pins,
+    read_session, save_result, verify_linked, write_session,
 };
