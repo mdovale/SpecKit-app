@@ -427,6 +427,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
+name = "speckit-capi"
+version = "0.0.0"
+dependencies = [
+ "speckit-host",
+]
+
+[[package]]
 name = "speckit-format"
 version = "0.0.0"
 dependencies = [
@@ -439,9 +446,11 @@ name = "speckit-host"
 version = "0.0.0"
 dependencies = [
  "flate2",
+ "serde",
  "serde_json",
  "sha2",
  "speckit-format",
+ "speckit-render",
  "zip",
 ]
 

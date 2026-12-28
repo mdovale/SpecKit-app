@@ -1,7 +1,7 @@
 # The shared host and renderer behind the macOS, Windows and Web apps.
 [workspace]
 resolver = "3"
-members = ["crates/format", "crates/host", "crates/render"]
+members = ["crates/format", "crates/host", "crates/render", "crates/capi"]
 # The WebAssembly and Python bindings keep their own lockfiles.
 exclude = ["crates/web", "crates/python", "spikes"]
 

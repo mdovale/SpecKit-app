@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod csv;
+pub mod document;
 mod findings;
 mod hash;
 pub mod import;

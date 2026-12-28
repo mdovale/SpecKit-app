@@ -1,0 +1,12 @@
+[package]
+name = "speckit-capi"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "speckit_host_c"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+speckit-host.workspace = true
