@@ -1,0 +1,19 @@
+# WebAssembly binding for the shared host.
+# This crate is its own workspace so the parent lockfile stays put.
+[workspace]
+
+[package]
+name = "speckit-web"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+js-sys = "=0.3.108"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
+speckit-host = { path = "../host" }
+wasm-bindgen = "=0.2.131"
