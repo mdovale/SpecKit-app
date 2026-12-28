@@ -67,7 +67,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="180" />
+                    <RowDefinition Height="132" />
                 </Grid.RowDefinitions>
                 <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12">
                     <TextBlock x:Name="EngineLabel" />
@@ -117,7 +117,7 @@
                     </Grid>
                 </ScrollViewer>
             </Grid>
-            <ScrollViewer Grid.Column="1" Padding="12,0,0,0"
+            <ScrollViewer Grid.Column="1" Padding="12,0,16,0"
                           AutomationProperties.Name="Inspector">
                 <StackPanel Spacing="8">
                     <TextBlock Text="Signal" Style="{ThemeResource SubtitleTextBlockStyle}" />

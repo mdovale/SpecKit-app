@@ -63,7 +63,8 @@ public sealed partial class MainWindow : Window, IAppScreen
             presenter.PreferredMinimumWidth = 960;
             presenter.PreferredMinimumHeight = 640;
         }
-        AppWindow.Resize(new SizeInt32(1280, 800));
+        AppWindow.Resize(new SizeInt32(1280, 960));
+        AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
         _pageDebounce.Tick += OnPageDebounce;
         BindView();
     }
