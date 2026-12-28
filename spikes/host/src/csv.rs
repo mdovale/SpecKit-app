@@ -212,12 +212,12 @@ impl<'a> RowIter<'a> {
                 field.clear();
                 continue;
             }
-            if ch == '\n' {
+            if ch == '\n' || ch == '\r' {
+                if ch == '\r' && self.chars.peek() == Some(&'\n') {
+                    self.chars.next();
+                }
                 row.push(field.trim().to_string());
                 return Ok(Some(row));
-            }
-            if ch == '\r' {
-                continue;
             }
             field.push(ch);
         }
@@ -266,13 +266,13 @@ impl<'a> RowIter<'a> {
                 field_blank = true;
                 continue;
             }
-            if ch == '\n' {
+            if ch == '\n' || ch == '\r' {
+                if ch == '\r' && self.chars.peek() == Some(&'\n') {
+                    self.chars.next();
+                }
                 width += 1;
                 let blank_line = width == 1 && field_blank;
                 return Ok(Some((width, blank_line)));
-            }
-            if ch == '\r' {
-                continue;
             }
             if !ch.is_whitespace() {
                 field_blank = false;
@@ -297,7 +297,19 @@ impl<'a> RowIter<'a> {
 }
 
 fn fields_are_numeric(row: &[String]) -> bool {
-    !row.is_empty() && row.iter().all(|cell| parse_f64_exact(cell).is_ok())
+    !row.is_empty() && row.iter().all(|cell| cell_is_number(cell))
+}
+
+/// True when `cell` is a number. Header detection asks only this question.
+///
+/// An integer that float64 cannot store, such as `9007199254740993`, is still
+/// a number here. Data parsing then refuses it with `InexactInteger`. Tokens
+/// with `_`, such as `1_0`, and non-ASCII digits are not numbers.
+fn cell_is_number(cell: &str) -> bool {
+    if cell.is_empty() || cell.contains('_') || !cell.is_ascii() {
+        return false;
+    }
+    cell.parse::<f64>().is_ok()
 }
 
 /// Parse a float64. Integer tokens must convert back to the same integer.

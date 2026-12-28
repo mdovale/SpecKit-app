@@ -841,3 +841,149 @@ fn unix_timestamps_use_float64_spacing_and_still_flag_one_percent_error() {
         "1% timing error must still be flagged, got {err:?}"
     );
 }
+
+fn csv_options(header: CsvHeader) -> DecodeOptions {
+    DecodeOptions {
+        sample_rate_hz: Some(1.0),
+        time_column: None,
+        csv_header: header,
+    }
+}
+
+#[test]
+fn csv_bare_cr_ends_a_row() {
+    let one = decode_channel(
+        b"1\r2\r3\n4\n",
+        SourceFormat::Csv,
+        None,
+        &limits(),
+        &csv_options(CsvHeader::Absent),
+    )
+    .unwrap();
+    assert_eq!(one, vec![1.0, 2.0, 3.0, 4.0]);
+
+    let headed = decode_channel(
+        b"x\r1\r2\r",
+        SourceFormat::Csv,
+        Some("x"),
+        &limits(),
+        &csv_options(CsvHeader::Present),
+    )
+    .unwrap();
+    assert_eq!(headed, vec![1.0, 2.0]);
+
+    let two = decode_channel(
+        b"1,10\r2,20\r3,30\n",
+        SourceFormat::Csv,
+        Some("1"),
+        &limits(),
+        &csv_options(CsvHeader::Absent),
+    )
+    .unwrap();
+    assert_eq!(two, vec![10.0, 20.0, 30.0]);
+
+    let two_headed = decode_channel(
+        b"t,x\r0.0,1.5\r0.05,2.5\r",
+        SourceFormat::Csv,
+        Some("x"),
+        &limits(),
+        &csv_options(CsvHeader::Present),
+    )
+    .unwrap();
+    assert_eq!(two_headed, vec![1.5, 2.5]);
+
+    let detected = decode_channel(
+        b"1\r2\r3\n4\n",
+        SourceFormat::Csv,
+        None,
+        &limits(),
+        &csv_options(CsvHeader::Detect),
+    )
+    .unwrap();
+    assert_eq!(detected, vec![1.0, 2.0, 3.0, 4.0]);
+
+    let blank = decode_channel(
+        b"1\r\r2\n",
+        SourceFormat::Csv,
+        None,
+        &limits(),
+        &csv_options(CsvHeader::Absent),
+    )
+    .unwrap();
+    assert_eq!(blank, vec![1.0, 2.0]);
+
+    let quoted = inspect(
+        b"\"a\rb\",x\n1.0,2.0\n",
+        SourceFormat::Csv,
+        &limits(),
+        &csv_options(CsvHeader::Present),
+    )
+    .unwrap();
+    assert_eq!(quoted.channels[0].name.as_deref(), Some("a\rb"));
+    let x = decode_channel(
+        b"\"a\rb\",x\n1.0,2.0\n",
+        SourceFormat::Csv,
+        Some("x"),
+        &limits(),
+        &csv_options(CsvHeader::Present),
+    )
+    .unwrap();
+    assert_eq!(x, vec![2.0]);
+
+    let mut over = String::new();
+    for i in 0..20 {
+        over.push_str(&format!("{i}.0\r"));
+    }
+    let tight = Limits::new(5);
+    let err = inspect(
+        over.as_bytes(),
+        SourceFormat::Csv,
+        &tight,
+        &csv_options(CsvHeader::Absent),
+    )
+    .unwrap_err();
+    assert_eq!(
+        err,
+        ImportError::OverLimit {
+            requested: 20,
+            allowed: 5
+        }
+    );
+}
+
+#[test]
+fn csv_detect_refuses_an_inexact_integer_instead_of_dropping_it() {
+    for text in ["9007199254740993\n1\n", "1735340000123456789\n1\n"] {
+        let err = inspect(
+            text.as_bytes(),
+            SourceFormat::Csv,
+            &limits(),
+            &csv_options(CsvHeader::Detect),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, ImportError::InexactInteger { .. }),
+            "{text:?} must be refused as an inexact integer, got {err:?}"
+        );
+    }
+
+    let underscored = decode_channel(
+        b"1_0\n2.0\n",
+        SourceFormat::Csv,
+        Some("1_0"),
+        &limits(),
+        &csv_options(CsvHeader::Detect),
+    )
+    .unwrap();
+    assert_eq!(underscored, vec![2.0]);
+
+    let arabic = decode_channel(
+        "١٢\n2.0\n".as_bytes(),
+        SourceFormat::Csv,
+        Some("١٢"),
+        &limits(),
+        &csv_options(CsvHeader::Detect),
+    )
+    .unwrap();
+    assert_eq!(arabic, vec![2.0]);
+}
