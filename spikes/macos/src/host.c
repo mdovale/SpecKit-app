@@ -20,7 +20,7 @@ writes JSON plus float64 arrays. It does not estimate a spectrum.
 
 static const char *kService = "org.speckit.spike.engine";
 static const char *kWheelDefault =
-    "49aa83a0a29228cf58baed403f34a57fb25227e957bd6eba22b89949f754201d";
+    "c01b6d41f127c5d953419dd6075bcd0a79fa6789168c26df1db0cf7f1dc0d42a";
 
 static void usage(void) {
     fprintf(

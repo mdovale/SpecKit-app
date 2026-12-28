@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from speckit import SpectrumAnalyzer, core
+from speckit import SpectrumAnalyzer, numba_status
 
 ENGINE = Path(__file__).parents[1]
 sys.path.insert(0, str(ENGINE))
@@ -92,8 +92,9 @@ def test_lower_precision_is_refused(samples):
 
 def test_backend_label_matches_speckit():
     engine = spike_engine.describe("0" * 64)
-    assert (engine["backend"] == "numba") == core._NUMBA_ENABLED
-    assert (engine["fallback_reason"] is None) == core._NUMBA_ENABLED
+    enabled = numba_status().enabled
+    assert (engine["backend"] == "numba") == enabled
+    assert (engine["fallback_reason"] is None) == enabled
 
 
 def exchange(process, message):

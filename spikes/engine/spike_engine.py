@@ -19,33 +19,22 @@ import numpy as np
 SCHEMA_VERSION = 0
 
 
-def _numba_problem() -> str | None:
-    """Return why Numba cannot be imported, or None when it can."""
-    try:
-        import numba  # noqa: F401
-    # A broken native library may raise any type.
-    except Exception as error:  # noqa: BLE001
-        return f"{type(error).__name__}: {error}"
-    return None
-
-
 def describe(speckit_wheel_sha256: str) -> dict:
     """Return the backend, exact versions and any fallback reason."""
-    problem = _numba_problem()
-    from speckit import core
+    import speckit
 
-    enabled = bool(core._NUMBA_ENABLED)
+    status = speckit.numba_status()
     versions = {
         name: importlib.metadata.version(name) for name in ("numpy", "scipy", "speckit")
     }
     versions["python"] = platform.python_version()
-    if enabled:
+    if status.enabled:
         versions["numba"] = importlib.metadata.version("numba")
         backend = "serial_numba" if sys.platform == "emscripten" else "numba"
         reason = None
     else:
         backend = "numpy_fallback"
-        reason = problem or "SpecKit did not enable the installed Numba"
+        reason = status.reason
     return {
         "backend": backend,
         "fallback_reason": reason,
