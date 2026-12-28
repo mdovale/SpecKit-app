@@ -97,7 +97,17 @@ final class SessionDocument: NSDocument {
         if let sessionType = UTType(filenameExtension: "speckitsession") {
             savePanel.allowedContentTypes = [sessionType]
         }
+        savePanel.nameFieldStringValue = suggestedSessionName
         return true
+    }
+
+    /// The record's name with the session extension. The panel would
+    /// otherwise offer the record's own name, which `finishSave` refuses.
+    var suggestedSessionName: String {
+        let shown = (displayName ?? "") as NSString
+        let known = Self.looksLikeRecord(URL(fileURLWithPath: shown as String))
+            || shown.pathExtension.lowercased() == "speckitsession"
+        return (known ? shown.deletingPathExtension : shown as String) + ".speckitsession"
     }
 
     override func save(
