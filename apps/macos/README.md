@@ -156,7 +156,7 @@ the tests does not include it.
 ## Checked in the running window
 
 These steps ran against the open Debug app through the accessibility
-interface, without a screenshot.
+interface. A picture of the window showed the replayed Web session.
 
 | Step | Result |
 |---|---|
@@ -169,8 +169,6 @@ interface, without a screenshot.
 
 ## What is not tested
 
-- A screenshot of the running window. Screen Recording permission was not
-  granted, so the views were rendered to images from a Debug test.
 - Pressing Return to confirm the import. It did nothing while the app was
   in the background; clicking Confirm worked. **[verify]**
 - Text that an assistive tool writes into a field without key presses. In
