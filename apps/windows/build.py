@@ -283,6 +283,9 @@ def dotnet_publish(scratch: Path, host_dll: Path, runtime: Path) -> Path:
         check=True,
         env=env,
     )
+    # SpecKit.pri holds the compiled window. Without it the app exits at start.
+    if not (publish / "SpecKit.pri").is_file():
+        raise SystemExit(f"publish left out {publish / 'SpecKit.pri'}")
     shutil.copy2(host_dll, publish / "speckit_host_c.dll")
     dest_runtime = publish / "runtime"
     if dest_runtime.exists():
