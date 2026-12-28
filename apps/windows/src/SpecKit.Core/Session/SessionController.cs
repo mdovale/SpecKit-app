@@ -532,7 +532,12 @@ public sealed class SessionController : IDisposable
                 return known;
             }
         }
-        return await PickAndProvideSourceAsync();
+        bool choose = await _screen.AskYesNoAsync(
+            "Choose the original record",
+            "A linked session stores where the original record is. This session has only a copy of it.",
+            "Choose file",
+            "Cancel");
+        return choose ? await PickAndProvideSourceAsync() : null;
     }
 
     /// <summary>

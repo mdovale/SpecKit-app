@@ -450,6 +450,38 @@ public class ControllerTests : IAsyncLifetime
     });
 
     [Fact]
+    public Task An_embedded_session_asks_for_the_record_before_it_is_linked() => UiThread.Run(async () =>
+    {
+        string npy = WriteRecord("copy.npy");
+        string embedded = Path.Combine(_root, "copy.speckitsession");
+        string linked = Path.Combine(_root, "copy-linked.speckitsession");
+        var create = new ScriptedScreen();
+        using (var controller = await Start(create))
+        {
+            await controller.OpenPathAsync(npy);
+            create.StorageChoices.Enqueue("embedded");
+            create.SavePaths.Enqueue(embedded);
+            await controller.SaveAsync(true);
+        }
+        var screen = new ScriptedScreen();
+        using var opened = await Start(screen);
+        await opened.OpenPathAsync(embedded);
+        screen.StorageChoices.Enqueue("linked");
+        screen.SavePaths.Enqueue(linked);
+        await opened.SaveAsync(true);
+        Assert.False(File.Exists(linked));
+        screen.StorageChoices.Enqueue("linked");
+        screen.SavePaths.Enqueue(linked);
+        screen.YesNo.Enqueue(true);
+        screen.SourcePaths.Enqueue(npy);
+        await opened.SaveAsync(true);
+        Assert.True(File.Exists(linked), screen.LastError ?? "not saved");
+        await opened.OpenPathAsync(linked);
+        Assert.Equal("verified", screen.View.ReplayStatus);
+        Assert.Equal(npy, screen.View.PathHint);
+    });
+
+    [Fact]
     public Task The_view_is_only_touched_on_the_interface_thread() => UiThread.Run(async () =>
     {
         int thread = Environment.CurrentManagedThreadId;
