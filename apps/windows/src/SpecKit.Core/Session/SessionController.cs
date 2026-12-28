@@ -56,9 +56,22 @@ public sealed class SessionController : IDisposable
         await GuardAsync(async () =>
         {
             string runtime = AppPaths.FindRuntime(_runtimeHint);
-            _flow = await Task.Run(() => new SessionFlow(runtime, _paths));
-            await Task.Run(() => _flow.StartEngine());
-            await WarmUpAsync();
+            View.WarmUp.Start(["Start the engine"]);
+            using var stop = new CancellationTokenSource();
+            Task clock = TickAsync(stop.Token);
+            try
+            {
+                _flow = await Task.Run(() => new SessionFlow(runtime, _paths));
+                await Task.Run(() => _flow.StartEngine());
+                await WarmUpAsync();
+            }
+            finally
+            {
+                stop.Cancel();
+                await clock;
+                View.WarmUp.Visible = false;
+                _screen.Refresh();
+            }
         });
         _started = _flow is not null;
         ApplySnapshot();
@@ -321,49 +334,38 @@ public sealed class SessionController : IDisposable
         JsonArray steps = await Task.Run(() => _flow!.WarmUpSteps());
         string[] ids = steps.Select(step => step?["id"]?.GetValue<string>() ?? "").ToArray();
         string[] titles = steps.Select(step => step?["title"]?.GetValue<string>() ?? "").ToArray();
-        View.WarmUp.Start(titles);
-        using var stop = new CancellationTokenSource();
-        Task clock = TickAsync(stop.Token);
-        try
+        int started = View.WarmUp.StepTitles.Count;
+        View.WarmUp.StepTitles.AddRange(titles);
+        for (int i = 0; i < ids.Length; i++)
         {
-            for (int i = 0; i < ids.Length; i++)
+            View.WarmUp.CurrentTitle = titles[i];
+            View.WarmUp.RunningIndex = started + i;
+            View.WarmUp.Failure = null;
+            _screen.Refresh();
+            string step = ids[i];
+            try
             {
-                View.WarmUp.CurrentTitle = titles[i];
-                View.WarmUp.RunningIndex = i;
-                View.WarmUp.Failure = null;
+                await Task.Run(() => _flow!.WarmUp(step));
+            }
+            catch (Exception error) when (!_disposed)
+            {
+                View.WarmUp.Failure = error.Message;
                 _screen.Refresh();
-                string step = ids[i];
-                try
+                WarmUpFailureChoice choice = await _screen.AskWarmUpFailureAsync(error.Message);
+                if (choice == WarmUpFailureChoice.UseNumpy)
                 {
-                    await Task.Run(() => _flow!.WarmUp(step));
-                }
-                catch (Exception error) when (!_disposed)
-                {
-                    View.WarmUp.Failure = error.Message;
-                    _screen.Refresh();
-                    WarmUpFailureChoice choice = await _screen.AskWarmUpFailureAsync(error.Message);
-                    if (choice == WarmUpFailureChoice.UseNumpy)
-                    {
-                        await Task.Run(() => _flow!.UseNumpy());
-                        break;
-                    }
-                    if (choice == WarmUpFailureChoice.TryAgain)
-                    {
-                        await Task.Run(() => _flow!.EnsureEngine());
-                        i--;
-                        continue;
-                    }
-                    _screen.ShowError(error.Message);
+                    await Task.Run(() => _flow!.UseNumpy());
                     break;
                 }
+                if (choice == WarmUpFailureChoice.TryAgain)
+                {
+                    await Task.Run(() => _flow!.EnsureEngine());
+                    i--;
+                    continue;
+                }
+                _screen.ShowError(error.Message);
+                break;
             }
-        }
-        finally
-        {
-            stop.Cancel();
-            await clock;
-            View.WarmUp.Visible = false;
-            _screen.Refresh();
         }
     }
 

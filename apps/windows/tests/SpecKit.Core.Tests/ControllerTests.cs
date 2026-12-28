@@ -482,6 +482,16 @@ public class ControllerTests : IAsyncLifetime
     });
 
     [Fact]
+    public Task Starting_the_engine_is_the_first_named_step() => UiThread.Run(async () =>
+    {
+        var screen = new ScriptedScreen();
+        using var controller = await Start(screen);
+        Assert.Equal("Start the engine (done)", screen.View.WarmUp.StepLine(0));
+        Assert.Equal(5, screen.View.WarmUp.StepTitles.Count);
+        Assert.False(screen.View.WarmUp.Visible);
+    });
+
+    [Fact]
     public Task A_path_that_does_not_exist_shows_an_error() => UiThread.Run(async () =>
     {
         var screen = new ScriptedScreen();
