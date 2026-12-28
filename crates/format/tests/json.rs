@@ -17,6 +17,7 @@ fn signal() -> Signal {
         gain: 1.0,
         offset: 0.0,
         repairs: vec![],
+        csv_header: None,
     }
 }
 

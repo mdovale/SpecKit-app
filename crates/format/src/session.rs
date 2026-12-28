@@ -86,6 +86,9 @@ pub struct Signal {
     pub offset: f64,
     /// Ordered. SpecKit performs each one. Empty when nothing was changed.
     pub repairs: Vec<Value>,
+    /// CSV/TSV header mode: `detect`, `present` or `absent`. `None` for other formats.
+    #[serde(default)]
+    pub csv_header: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,8 +234,10 @@ pub struct Analysis {
     pub settings: Map<String, Value>,
     pub uncertainty: Uncertainty,
     /// From `analyzer.spectral_plan().digest()`. It identifies the plan only.
-    pub plan_digest: String,
-    pub engine: Engine,
+    /// `None` when the analysis was saved before a result existed.
+    pub plan_digest: Option<String>,
+    /// The engine that computed the saved arrays. `None` when no result was saved.
+    pub engine: Option<Engine>,
     /// Cached arrays, by name. Empty when no result was saved.
     pub arrays: BTreeMap<String, CachedArray>,
 }

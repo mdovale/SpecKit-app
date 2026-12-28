@@ -126,6 +126,7 @@ fn sample_session() -> Session {
             gain: 1.0,
             offset: 0.0,
             repairs: vec![],
+            csv_header: None,
         }],
         selections: vec![Selection {
             id: "sel-1".into(),
@@ -142,8 +143,10 @@ fn sample_session() -> Session {
                 kind: UncertaintyKind::Analytic,
                 sigma: 2,
             },
-            plan_digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
-            engine: engine(),
+            plan_digest: Some(
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
+            ),
+            engine: Some(engine()),
             arrays: arrays_meta,
         }],
         figures: vec![Figure {
@@ -385,7 +388,7 @@ fn session_roundtrip_embedded_source_larger_than_array_limit() {
 #[test]
 fn plan_digest_must_be_lowercase_sha256() {
     let mut session = sample_session();
-    session.manifest.analyses[0].plan_digest = "from-speckit".into();
+    session.manifest.analyses[0].plan_digest = Some("from-speckit".into());
     let err = write_session(&session).unwrap_err();
     assert!(
         matches!(err, SessionError::Malformed { .. }),
@@ -421,8 +424,8 @@ fn compare_pins_ignores_numba_when_either_engine_did_not_run_numba() {
 fn wrong_digest_string_is_rejected_checks_source_sha256_not_plan_digest() {
     let mut session = sample_session();
     assert_eq!(
-        session.manifest.analyses[0].plan_digest,
-        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        session.manifest.analyses[0].plan_digest.as_deref(),
+        Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
     );
     session.manifest.sources[0].sha256 = "not-a-digest".into();
     let err = write_session(&session).unwrap_err();

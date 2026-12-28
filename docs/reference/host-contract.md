@@ -59,6 +59,9 @@ copy of an array that is used again.
 
 `session_id` is a UUID that the front end creates.
 
+A file name is legal when it is not empty, is not `.` or `..`, and
+contains no `/` or `\`. A name such as `run..1.csv` is legal.
+
 `page` draws the result on screen, including a historical one. `export`
 is refused with `not_exportable` until the full result matches the current
 settings. Both use the same layout, so the settled canvas and the exported
@@ -77,7 +80,9 @@ Draft fields that `configure_import` accepts:
 - `time_column`: a CSV or TSV column. It excludes `start_time`.
 - `start_time`: `{"kind": "seconds", "value": 0.0}` or
   `{"kind": "timestamp", "value": "<RFC 3339>"}`.
-- `csv_header`: `detect`, `present` or `absent`.
+- `csv_header`: `detect`, `present` or `absent`. After confirm, a CSV or
+  TSV signal stores that choice. Other formats store `null`. Open,
+  `provide_source` and the exported script decode with the stored choice.
 - `unit`, `gain`, `offset`. The engine uses `gain * x + offset`.
 - `repairs`: an ordered list. The only kind is
   `{"kind": "interpolate_nonfinite"}`.
@@ -132,9 +137,10 @@ The engine replies with the same `schema`, `id`, `op`, `revision`,
 `destination` and `kind`, plus `ok`, `engine`, `plan_digest` and `arrays`,
 a list of `[name, length]`. The arrays follow as float64 in that order:
 `f`, `asd`, `asd_dev`, `asd_emp_dev`, `nu`, `K`, `band_lower`,
-`band_upper` and `one_average`. On failure `ok` is false, `error` holds the
-exception type and text, and `arrays` is empty. The engine never retries on
-another backend.
+`band_upper` and `one_average`. On failure `ok` is false, `error` is one
+string, `"Type: text"`, and `arrays` is empty. The engine never retries on
+another backend. `accept_reply` then returns the error `engine_error` with
+that text. It also closes the request, so read `state` again.
 
 When `expected_plan_digest` is set, the engine rebuilds the digest first.
 If it differs, the reply has `ok` true, the rebuilt `plan_digest`,
@@ -152,6 +158,12 @@ engine, with `id` 0:
 The host accepts a reply only for the newest request at the current
 revision. A stale, cancelled or superseded reply returns
 `{"ok": true, "accepted": false, "reason": "..."}`.
+
+A success reply is refused with `bad_reply` unless it carries a valid
+engine record, a 64-character plan digest, and, when arrays are present,
+the nine named arrays of equal length with a payload of exactly that
+size. The host checks that before the ledger accepts the reply. It does
+not invent an engine record.
 
 An engine runs one calculation at a time. To cancel, send `cancel`, stop
 the engine process or Worker, start another one and send
@@ -183,10 +195,16 @@ the engine process or Worker, start another one and send
 
 `result` holds `current`, `historical`, `engine`, `engine_label`,
 `plan_digest`, `bins`, `f_min`, `f_max`, `asd_unit`, `band_label`, `notes`
-and `summary`. `engine_label` is **Numba**, **Serial Numba** or
-**NumPy fallback**. A desktop fallback adds its reason as a note. Other
-notes report a clipped lower band edge, bins with one average and an
-unavailable empirical width.
+and `summary`. Those labels come from the settings, uncertainty, unit
+and engine the result was computed with. A later edit does not relabel
+the curve still on screen. `engine_label` is **Numba**, **Serial Numba**
+or **NumPy fallback**. A desktop fallback adds its reason as a note.
+Other notes report a clipped lower band edge, bins with one average, an
+unavailable empirical width, and a page that could not be built.
+
+When no page can be built, for example an all-zero ASD, the arrays and
+the table stay. `page` and `export` return a clear error, the message is
+in `result.notes`, and save writes no figure.
 
 `table` returns `columns`, a list of `{"name", "unit", "values"}` with null
 for a value that is not available, plus `engine_label` and `summary`.
@@ -200,7 +218,24 @@ the first save and passes the answer to `save`. After that the state's
 The archive schema is `speckit-session/1`. The host refuses every other
 schema with `unsupported_schema`, including the prototype files.
 
-After `open`, `replay` holds `status` and `reasons`:
+Save writes a result only when that result was computed at the current
+revision. After an edit, save stores the new settings without attaching
+the old digest, engine or arrays. Saved selections keep the ranges they
+were saved with. Open uses the analysis's own `selection_id` and
+`signal_ids`.
+
+A session archive is read with limits that follow the value cap. With a
+cap, each member may hold 128 bytes per allowed value plus 64 KiB, and
+the archive may hold four such members. With no cap, each limit is at
+least 64 GiB. Save refuses an archive that open would refuse.
+
+`export_script` is allowed only for a current result, or for an opened
+result that has not been edited. The script uses the settings, range,
+digest, unit, calibration, repairs and `csv_header` of that result.
+
+After `open`, `replay` is `null` when the saved analysis has no result.
+Compute then runs as a normal analysis. When a result was saved,
+`replay` holds `status`, `reasons` and `backend_change`:
 
 | `status` | Meaning | What the front end does |
 |---|---|---|
@@ -208,17 +243,37 @@ After `open`, `replay` holds `status` and `reasons`:
 | `needs_source` | a linked file is missing or differs | asks for the file, then `provide_source` |
 | `ready` | checksum and version pins match | sends `compute_request` |
 | `verified` | the digest matched and the arrays were recomputed | shows the result |
-| `mismatch` | a pin or the plan digest differs | shows the reasons and offers a new analysis |
+| `mismatch` | a pin, the sample rate, the plan digest, or the source cannot be read | shows the reasons and, when the source is readable, offers a new analysis |
 
-A reason has `code`, `message` and, where they apply, `field`, `saved` and
-`current`. Codes are `missing_source`, `source_length`, `source_checksum`,
-`pin`, `sample_rate` and `plan_digest`.
+A reason has `code`, `message` and, where they apply, `field`, `saved`,
+`current`, `requested_values` and `allowed_values`. Codes are
+`missing_source`, `source_unreadable`, `over_limit`, `pin`, `sample_rate`
+and `plan_digest`. A `sample_rate` reason sets status `mismatch`, as a
+pin does.
+
+`provide_source` identifies the file by length and SHA-256. The supplied
+name need not match the saved name. When `path` is given, it becomes the
+path hint. A length or checksum difference is an error of that command
+(`source_length` or `source_checksum`), not a replay reason.
+
+If an embedded source cannot be decoded, the reason is `source_unreadable`.
+If it exceeds the value cap, the reason is `over_limit` with
+`requested_values` and `allowed_values`. Status is `mismatch`, the saved
+arrays stay visible as historical, and `recompute_as_new` is not offered.
 
 Until `verified`, the saved arrays are drawn with `historical` true and
-export stays refused. A verified replay adds `comparison`: the array, bin,
-absolute error and relative error of the worst difference from the saved
-arrays. The host reports that difference and does not judge it. A changed
-backend alone is reported and is not a mismatch.
+export stays refused. A verified replay adds `result.comparison`, a list
+with one entry per array: `array`, `bin`, `absolute_error`, `relative_error`,
+`nan_positions_match` and `lengths_match`. `relative_error` is `null`
+when the saved value is 0. The host reports that difference and does not
+judge it. `backend_change` is `{"saved", "current"}` when the backend
+differs, otherwise `null`. A changed backend alone is reported and is
+not a mismatch.
+
+After an edit or `recompute_as_new`, `replay` becomes `null` unless the
+source is still missing, in which case `needs_source` stays. Replay does
+not become `verified` after that edit, and no comparison with the old
+analysis is made.
 
 `recompute_as_new` is the user's explicit consent. It adds a new analysis
 beside the saved one. Editing an opened session does the same. A saved

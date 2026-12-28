@@ -22,8 +22,8 @@ mod zip_bytes;
 mod tests;
 
 pub use import::{
-    ChannelInfo, CsvHeader, DecodeOptions, Finding, ImportError, Inspection, Limits,
-    TIME_ABS_TOLERANCE, TIME_REL_TOLERANCE, TIME_ULP_FACTOR, decode_channel, inspect,
+    ChannelInfo, CsvHeader, DecodeOptions, Finding, ImportError, Inspection, Limits, Probe,
+    TIME_ABS_TOLERANCE, TIME_REL_TOLERANCE, TIME_ULP_FACTOR, decode_channel, inspect, probe,
 };
 pub use request::{
     AcceptOk, Ledger, REQUEST_SCHEMA, Rejection, Reply, RequestId, RequestKind, StoredResult,

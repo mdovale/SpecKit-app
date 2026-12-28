@@ -117,27 +117,73 @@ pub struct Inspection {
     pub findings: Vec<Finding>,
 }
 
+/// Structure, sizes and findings before a sample rate is known.
+///
+/// `inspect` still requires a rate. This path lists channels so a draft
+/// can ask for the missing rate or channel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Probe {
+    pub format: SourceFormat,
+    pub sha256: String,
+    pub channels: Vec<ChannelInfo>,
+    /// Channels plus a timestamp column, when one is present.
+    pub decoded_value_count: u64,
+    pub sample_rate_hz: Option<f64>,
+    pub rate_origin: Option<RateOrigin>,
+    pub findings: Vec<Finding>,
+    /// Why a rate is still missing. `inspect` returns this text unchanged.
+    pub missing_rate: Option<String>,
+}
+
 /// Inspect `bytes` declared as `format`. Dimensions are checked before any
-/// sample buffer is allocated.
+/// sample buffer is allocated. A missing sample rate is an error.
 pub fn inspect(
     bytes: &[u8],
     format: SourceFormat,
     limits: &Limits,
     options: &DecodeOptions,
 ) -> Result<Inspection, ImportError> {
+    let probed = probe(bytes, format, limits, options)?;
+    let (sample_rate_hz, rate_origin) = match (probed.sample_rate_hz, probed.rate_origin) {
+        (Some(rate), Some(origin)) => (rate, origin),
+        _ => {
+            return Err(ImportError::MissingSampleRate {
+                needed: probed
+                    .missing_rate
+                    .unwrap_or_else(|| missing_rate_needed(format, options)),
+            });
+        }
+    };
+    Ok(Inspection {
+        format: probed.format,
+        sha256: probed.sha256,
+        channels: probed.channels,
+        decoded_value_count: probed.decoded_value_count,
+        sample_rate_hz,
+        rate_origin,
+        findings: probed.findings,
+    })
+}
+
+/// Read structure, sizes and findings without requiring a sample rate.
+/// Dimensions are checked before any sample buffer is allocated.
+pub fn probe(
+    bytes: &[u8],
+    format: SourceFormat,
+    limits: &Limits,
+    options: &DecodeOptions,
+) -> Result<Probe, ImportError> {
     check_rate_options(options)?;
     let sha256 = sha256_hex(bytes);
     match format {
         SourceFormat::Hdf5 => Err(ImportError::Unsupported {
             reason: "HDF5 is out of scope".into(),
         }),
-        SourceFormat::Npy => inspect_npy(bytes, limits, options, sha256),
-        SourceFormat::Npz => inspect_npz(bytes, limits, options, sha256),
-        SourceFormat::Csv => inspect_table(bytes, SourceFormat::Csv, b',', limits, options, sha256),
-        SourceFormat::Tsv => {
-            inspect_table(bytes, SourceFormat::Tsv, b'\t', limits, options, sha256)
-        }
-        SourceFormat::Wav => inspect_wav(bytes, limits, sha256),
+        SourceFormat::Npy => probe_npy(bytes, limits, options, sha256),
+        SourceFormat::Npz => probe_npz(bytes, limits, options, sha256),
+        SourceFormat::Csv => probe_table(bytes, SourceFormat::Csv, b',', limits, options, sha256),
+        SourceFormat::Tsv => probe_table(bytes, SourceFormat::Tsv, b'\t', limits, options, sha256),
+        SourceFormat::Wav => probe_wav(bytes, limits, sha256),
     }
 }
 
@@ -162,19 +208,19 @@ pub fn decode_channel(
     }
 }
 
-fn inspect_npy(
+fn probe_npy(
     bytes: &[u8],
     limits: &Limits,
     options: &DecodeOptions,
     sha256: String,
-) -> Result<Inspection, ImportError> {
+) -> Result<Probe, ImportError> {
     let header = npy::parse_header(bytes)?;
     let count = header.element_count()?;
     check_cap(count, limits.max_decoded_values)?;
     check_cap(npy::channel_count(&header), limits.max_decoded_values)?;
     let channels = npy_channel_infos(&header);
-    let (sample_rate_hz, rate_origin) =
-        require_user_rate(options, "this .npy file does not store a sample rate")?;
+    let (sample_rate_hz, rate_origin, missing_rate) =
+        optional_user_rate(options, "this .npy file does not store a sample rate")?;
     let flat = npy::decode_all(bytes, &header)?;
     let mut findings = Vec::new();
     let extremes = findings::integer_extremes(header.dtype.kind);
@@ -186,7 +232,7 @@ fn inspect_npy(
             extremes,
         ));
     }
-    Ok(Inspection {
+    Ok(Probe {
         format: SourceFormat::Npy,
         sha256,
         channels,
@@ -194,15 +240,16 @@ fn inspect_npy(
         sample_rate_hz,
         rate_origin,
         findings,
+        missing_rate,
     })
 }
 
-fn inspect_npz(
+fn probe_npz(
     bytes: &[u8],
     limits: &Limits,
     options: &DecodeOptions,
     sha256: String,
-) -> Result<Inspection, ImportError> {
+) -> Result<Probe, ImportError> {
     let members = zip_bytes::list_members(bytes)?;
     if members.is_empty() {
         return Err(ImportError::Malformed {
@@ -252,9 +299,9 @@ fn inspect_npz(
         }
         channels.extend(infos);
     }
-    let (sample_rate_hz, rate_origin) =
-        require_user_rate(options, "this .npz file does not store a sample rate")?;
-    Ok(Inspection {
+    let (sample_rate_hz, rate_origin, missing_rate) =
+        optional_user_rate(options, "this .npz file does not store a sample rate")?;
+    Ok(Probe {
         format: SourceFormat::Npz,
         sha256,
         channels,
@@ -262,17 +309,18 @@ fn inspect_npz(
         sample_rate_hz,
         rate_origin,
         findings,
+        missing_rate,
     })
 }
 
-fn inspect_table(
+fn probe_table(
     bytes: &[u8],
     format: SourceFormat,
     delimiter: u8,
     limits: &Limits,
     options: &DecodeOptions,
     sha256: String,
-) -> Result<Inspection, ImportError> {
+) -> Result<Probe, ImportError> {
     let table = csv::parse_table(bytes, delimiter, options, limits.max_decoded_values)?;
     let time_index = match &options.time_column {
         Some(name) => Some(csv::column_index(&table, Some(name))?),
@@ -296,8 +344,9 @@ fn inspect_table(
     check_cap(table.columns.len() as u64, limits.max_decoded_values)?;
     let decoded_value_count = table.columns.iter().map(|c| c.len() as u64).sum();
     check_cap(decoded_value_count, limits.max_decoded_values)?;
-    let (sample_rate_hz, rate_origin) = table_rate(&table, time_index, options)?;
-    Ok(Inspection {
+    let (sample_rate_hz, rate_origin, missing_rate) =
+        optional_table_rate(&table, time_index, options)?;
+    Ok(Probe {
         format,
         sha256,
         channels,
@@ -305,10 +354,11 @@ fn inspect_table(
         sample_rate_hz,
         rate_origin,
         findings,
+        missing_rate,
     })
 }
 
-fn inspect_wav(bytes: &[u8], limits: &Limits, sha256: String) -> Result<Inspection, ImportError> {
+fn probe_wav(bytes: &[u8], limits: &Limits, sha256: String) -> Result<Probe, ImportError> {
     let wav = wav::parse_wav(bytes, limits.max_decoded_values)?;
     let mut channels = Vec::new();
     let mut findings = Vec::new();
@@ -331,14 +381,15 @@ fn inspect_wav(bytes: &[u8], limits: &Limits, sha256: String) -> Result<Inspecti
             wav.integer_extremes,
         ));
     }
-    Ok(Inspection {
+    Ok(Probe {
         format: SourceFormat::Wav,
         sha256,
         channels,
         decoded_value_count: count,
-        sample_rate_hz: wav.sample_rate_hz,
-        rate_origin: RateOrigin::File,
+        sample_rate_hz: Some(wav.sample_rate_hz),
+        rate_origin: Some(RateOrigin::File),
         findings,
+        missing_rate: None,
     })
 }
 
@@ -597,6 +648,16 @@ fn check_rate_options(options: &DecodeOptions) -> Result<(), ImportError> {
     Ok(())
 }
 
+type OptionalRate = (Option<f64>, Option<RateOrigin>, Option<String>);
+
+fn optional_user_rate(options: &DecodeOptions, needed: &str) -> Result<OptionalRate, ImportError> {
+    if options.sample_rate_hz.is_none() && options.sample_interval_s.is_none() {
+        return Ok((None, None, Some(needed.to_string())));
+    }
+    let (rate, origin) = require_user_rate(options, needed)?;
+    Ok((Some(rate), Some(origin), None))
+}
+
 fn require_user_rate(
     options: &DecodeOptions,
     needed: &str,
@@ -617,6 +678,25 @@ fn require_user_rate(
     })
 }
 
+fn missing_rate_needed(format: SourceFormat, options: &DecodeOptions) -> String {
+    if options.sample_rate_hz.is_some() {
+        return "sample rate must be a finite number greater than 0".into();
+    }
+    if options.sample_interval_s.is_some() {
+        return "sample interval must be a finite number greater than 0".into();
+    }
+    match format {
+        SourceFormat::Npy => "this .npy file does not store a sample rate".into(),
+        SourceFormat::Npz => "this .npz file does not store a sample rate".into(),
+        SourceFormat::Csv | SourceFormat::Tsv => {
+            "CSV/TSV needs a sample rate, a sample interval, or a time column of timestamps in seconds"
+                .into()
+        }
+        SourceFormat::Wav => "the WAV fmt chunk stores a sample rate of 0".into(),
+        SourceFormat::Hdf5 => "HDF5 is out of scope".into(),
+    }
+}
+
 fn interval_rate(interval: f64) -> Result<(f64, RateOrigin), ImportError> {
     if interval.is_finite() && interval > 0.0 {
         let rate = 1.0 / interval;
@@ -630,6 +710,22 @@ fn interval_rate(interval: f64) -> Result<(f64, RateOrigin), ImportError> {
     Err(ImportError::MissingSampleRate {
         needed: "sample interval must be a finite number greater than 0".into(),
     })
+}
+
+fn optional_table_rate(
+    table: &Table,
+    time_index: Option<usize>,
+    options: &DecodeOptions,
+) -> Result<OptionalRate, ImportError> {
+    match table_rate(table, time_index, options) {
+        Ok((rate, origin)) => Ok((Some(rate), Some(origin), None)),
+        Err(ImportError::MissingSampleRate { needed })
+            if options.sample_rate_hz.is_none() && options.sample_interval_s.is_none() =>
+        {
+            Ok((None, None, Some(needed)))
+        }
+        Err(err) => Err(err),
+    }
 }
 
 fn table_rate(
@@ -695,6 +791,25 @@ fn table_rate(
         });
     }
     Ok(((times.len() as f64 - 1.0) / span, RateOrigin::Timestamps))
+}
+
+/// Rate from a uniform time column, including the stored float64 rounding.
+pub fn rate_from_timestamps(times: &[f64]) -> Result<f64, ImportError> {
+    let table = Table {
+        columns: vec![times.to_vec()],
+        names: vec!["t".into()],
+    };
+    table_rate(
+        &table,
+        Some(0),
+        &DecodeOptions {
+            sample_rate_hz: None,
+            sample_interval_s: None,
+            time_column: Some("t".into()),
+            csv_header: CsvHeader::Detect,
+        },
+    )
+    .map(|(rate, _)| rate)
 }
 
 /// Uniformity slack: absolute, relative to the median interval, and twice

@@ -514,9 +514,11 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), SessionError> {
     }
 
     for source in &manifest.sources {
-        if source.original_name.contains('/')
+        if source.original_name.is_empty()
+            || source.original_name.contains('/')
             || source.original_name.contains('\\')
-            || source.original_name.contains("..")
+            || source.original_name == "."
+            || source.original_name == ".."
         {
             return Err(SessionError::UnsafePath {
                 path: source.original_name.clone(),
@@ -547,6 +549,27 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), SessionError> {
             return Err(SessionError::Malformed {
                 reason: format!("signal '{}' gain and offset must be finite", signal.id),
             });
+        }
+        match (source.format, signal.csv_header.as_deref()) {
+            (SourceFormat::Csv | SourceFormat::Tsv, None) => {}
+            (SourceFormat::Csv | SourceFormat::Tsv, Some("detect" | "present" | "absent")) => {}
+            (SourceFormat::Csv | SourceFormat::Tsv, Some(other)) => {
+                return Err(SessionError::Malformed {
+                    reason: format!(
+                        "signal '{}' csv_header must be detect, present or absent, not '{other}'",
+                        signal.id
+                    ),
+                });
+            }
+            (_, None) => {}
+            (_, Some(_)) => {
+                return Err(SessionError::Malformed {
+                    reason: format!(
+                        "signal '{}' csv_header is only stored for CSV or TSV",
+                        signal.id
+                    ),
+                });
+            }
         }
     }
 
@@ -599,30 +622,47 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), SessionError> {
                 });
             }
         }
-        if !looks_like_sha256(&analysis.plan_digest) {
-            return Err(SessionError::Malformed {
-                reason: format!(
-                    "analysis '{}' plan_digest must be 64 lowercase hex characters",
-                    analysis.id
-                ),
-            });
-        }
-        if !looks_like_sha256(&analysis.engine.speckit_wheel_sha256) {
-            return Err(SessionError::Malformed {
-                reason: format!(
-                    "analysis '{}' wheel hash must be 64 lowercase hex characters",
-                    analysis.id
-                ),
-            });
-        }
-        let fallback_needed = analysis.engine.backend == Backend::NumpyFallback;
-        if fallback_needed != analysis.engine.fallback_reason.is_some() {
-            return Err(SessionError::Malformed {
-                reason: format!(
-                    "analysis '{}' fallback_reason must be present exactly when the backend is numpy_fallback",
-                    analysis.id
-                ),
-            });
+        match (
+            &analysis.plan_digest,
+            &analysis.engine,
+            analysis.arrays.is_empty(),
+        ) {
+            (None, None, true) => {}
+            (Some(digest), Some(engine), _) => {
+                if !looks_like_sha256(digest) {
+                    return Err(SessionError::Malformed {
+                        reason: format!(
+                            "analysis '{}' plan_digest must be 64 lowercase hex characters",
+                            analysis.id
+                        ),
+                    });
+                }
+                if !looks_like_sha256(&engine.speckit_wheel_sha256) {
+                    return Err(SessionError::Malformed {
+                        reason: format!(
+                            "analysis '{}' wheel hash must be 64 lowercase hex characters",
+                            analysis.id
+                        ),
+                    });
+                }
+                let fallback_needed = engine.backend == Backend::NumpyFallback;
+                if fallback_needed != engine.fallback_reason.is_some() {
+                    return Err(SessionError::Malformed {
+                        reason: format!(
+                            "analysis '{}' fallback_reason must be present exactly when the backend is numpy_fallback",
+                            analysis.id
+                        ),
+                    });
+                }
+            }
+            _ => {
+                return Err(SessionError::Malformed {
+                    reason: format!(
+                        "analysis '{}' needs a plan digest and an engine exactly when a result is saved",
+                        analysis.id
+                    ),
+                });
+            }
         }
     }
 
