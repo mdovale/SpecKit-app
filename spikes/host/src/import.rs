@@ -4,6 +4,8 @@
 //! one channel as float64. The host never guesses a sample rate, never
 //! changes a sample, and never estimates a spectrum.
 
+use std::collections::BTreeSet;
+
 use spike_format::session::{RateOrigin, SourceFormat};
 
 use crate::csv::{self, Table};
@@ -203,6 +205,7 @@ fn inspect_npz(
         });
     }
     let mut channels = Vec::new();
+    let mut seen_names = BTreeSet::new();
     let mut total = 0_u64;
     let mut findings = Vec::new();
     for member in &members {
@@ -234,6 +237,7 @@ fn inspect_npz(
         let extremes = findings::integer_extremes(header.dtype.kind);
         let infos = npz_channel_infos(member, &header);
         for (col, info) in infos.iter().enumerate() {
+            refuse_duplicate_npz_name(&mut seen_names, info.name.as_deref())?;
             let values = npy::channel_from_flat(&header, &flat, col as u64)?;
             findings.extend(findings::scan_values(
                 info.name.as_deref(),
@@ -351,6 +355,7 @@ fn decode_npz_channel(
     limits: &Limits,
 ) -> Result<Vec<f64>, ImportError> {
     let members = zip_bytes::list_members(bytes)?;
+    let mut seen_names = BTreeSet::new();
     let mut total = 0_u64;
     for member in &members {
         let header_bytes = zip_bytes::inflate_prefix(member, 1_048_576)?;
@@ -362,6 +367,9 @@ fn decode_npz_channel(
             })?;
         check_cap(total, limits.max_decoded_values)?;
         check_cap(npy::channel_count(&header), limits.max_decoded_values)?;
+        for info in npz_channel_infos(member, &header) {
+            refuse_duplicate_npz_name(&mut seen_names, info.name.as_deref())?;
+        }
     }
     let (member, col) = npz_select(&members, channel)?;
     let header_bytes = zip_bytes::inflate_prefix(member, 1_048_576)?;
@@ -507,28 +515,55 @@ fn npz_select<'a>(
             }
         }
         Some(name) => {
-            if let Some((stem, col)) = name.split_once('/') {
-                let member = find_npz_member(members, stem)?;
+            // A nested member such as dir/x.npy is listed as dir/x. Look up
+            // that full name first. Only if no member matches, split at the
+            // last '/' and treat the last part as a column of a 2-D member.
+            if let Some(member) = find_npz_member_opt(members, name) {
+                Ok((member, 0))
+            } else if let Some((stem, col)) = name.rsplit_once('/') {
+                let member =
+                    find_npz_member(members, stem).map_err(|_| ImportError::UnknownChannel {
+                        channel: name.to_string(),
+                    })?;
                 let col: u64 = col.parse().map_err(|_| ImportError::UnknownChannel {
                     channel: name.to_string(),
                 })?;
                 Ok((member, col))
             } else {
-                let member = find_npz_member(members, name)?;
-                Ok((member, 0))
+                Err(ImportError::UnknownChannel {
+                    channel: name.to_string(),
+                })
             }
         }
     }
 }
 
-fn find_npz_member<'a>(members: &'a [ZipMember], stem: &str) -> Result<&'a ZipMember, ImportError> {
+fn find_npz_member_opt<'a>(members: &'a [ZipMember], stem: &str) -> Option<&'a ZipMember> {
     let with_ext = format!("{stem}.npy");
     members
         .iter()
         .find(|m| m.name == stem || m.name == with_ext)
-        .ok_or(ImportError::UnknownChannel {
-            channel: stem.to_string(),
-        })
+}
+
+fn find_npz_member<'a>(members: &'a [ZipMember], stem: &str) -> Result<&'a ZipMember, ImportError> {
+    find_npz_member_opt(members, stem).ok_or(ImportError::UnknownChannel {
+        channel: stem.to_string(),
+    })
+}
+
+fn refuse_duplicate_npz_name(
+    seen: &mut BTreeSet<String>,
+    name: Option<&str>,
+) -> Result<(), ImportError> {
+    let Some(name) = name else {
+        return Ok(());
+    };
+    if !seen.insert(name.to_string()) {
+        return Err(ImportError::Malformed {
+            reason: format!("npz channel name '{name}' is listed twice"),
+        });
+    }
+    Ok(())
 }
 
 fn npy_file_len(header: &NpyHeader) -> Result<u64, ImportError> {

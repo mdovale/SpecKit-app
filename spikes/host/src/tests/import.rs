@@ -310,6 +310,91 @@ fn npz_stored_and_deflated() {
     assert_eq!(x, vec![1.0, 2.0]);
 }
 
+fn decode_every_reported_npz_name(archive: &[u8]) -> Inspection {
+    let inspection = inspect(archive, SourceFormat::Npz, &limits(), &user_rate()).unwrap();
+    for channel in &inspection.channels {
+        let name = channel.name.as_deref();
+        let decoded = decode_channel(archive, SourceFormat::Npz, name, &limits(), &user_rate())
+            .unwrap_or_else(|err| panic!("channel {name:?} must decode: {err}"));
+        assert_eq!(decoded.len() as u64, channel.len, "channel {name:?}");
+    }
+    inspection
+}
+
+#[test]
+fn npz_nested_names_decode_every_reported_channel() {
+    let nested = npy_v1("<f8", false, "(2,)", &f8_payload(&[1.0, 2.0]));
+    let grid = npy_v1("<f8", false, "(2, 2)", &f8_payload(&[1.0, 2.0, 3.0, 4.0]));
+    let archive = zip_members(&[
+        ("dir/x.npy", &nested, CompressionMethod::Stored),
+        ("dir/grid.npy", &grid, CompressionMethod::Deflated),
+    ]);
+    let inspection = decode_every_reported_npz_name(&archive);
+    let names: Vec<_> = inspection
+        .channels
+        .iter()
+        .map(|channel| channel.name.clone())
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            Some("dir/x".into()),
+            Some("dir/grid/0".into()),
+            Some("dir/grid/1".into()),
+        ]
+    );
+    let x = decode_channel(
+        &archive,
+        SourceFormat::Npz,
+        Some("dir/x"),
+        &limits(),
+        &user_rate(),
+    )
+    .unwrap();
+    assert_eq!(x, vec![1.0, 2.0]);
+    let col0 = decode_channel(
+        &archive,
+        SourceFormat::Npz,
+        Some("dir/grid/0"),
+        &limits(),
+        &user_rate(),
+    )
+    .unwrap();
+    assert_eq!(col0, vec![1.0, 3.0]);
+}
+
+#[test]
+fn npz_refuses_a_channel_name_listed_twice() {
+    let grid = npy_v1("<f8", false, "(2, 2)", &f8_payload(&[1.0, 2.0, 3.0, 4.0]));
+    let nested = npy_v1("<f8", false, "(2,)", &f8_payload(&[9.0, 8.0]));
+    let archive = zip_members(&[
+        ("a.npy", &grid, CompressionMethod::Stored),
+        ("a/0.npy", &nested, CompressionMethod::Stored),
+    ]);
+    let err = inspect(&archive, SourceFormat::Npz, &limits(), &user_rate()).unwrap_err();
+    match err {
+        ImportError::Malformed { reason } => {
+            assert!(
+                reason.contains("a/0") && (reason.contains("twice") || reason.contains("listed")),
+                "ambiguous npz must name the repeated channel, got {reason}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    let decode_err = decode_channel(
+        &archive,
+        SourceFormat::Npz,
+        Some("a/0"),
+        &limits(),
+        &user_rate(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(decode_err, ImportError::Malformed { .. }),
+        "{decode_err:?}"
+    );
+}
+
 #[test]
 fn zip_member_inflating_past_declared_size_is_rejected() {
     let payload = npy_v1("<f8", false, "(8,)", &f8_payload(&[1.0; 8]));
