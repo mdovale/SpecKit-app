@@ -12,6 +12,7 @@ versions do not promise to read.
 | `render/` | Can one CPU renderer draw the same page to PNG, SVG and PDF? |
 | `engine/` | Can one Python adapter serve SpecKit's arrays to every platform and name the backend that ran? |
 | `python/` | Can Python replay a session, and can a standalone script reproduce its arrays and figure? |
+| `macos/` | Can a signed macOS app run SpecKit with Numba in a separate engine process? |
 | `windows/` | Can Windows run SpecKit from one folder without an installed Python? |
 | `web/` | Can a page run the Rust host as WebAssembly and SpecKit in a Worker, and exchange sessions with Python? |
 
