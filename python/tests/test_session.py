@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -92,6 +93,65 @@ def write_record(path: Path, values: np.ndarray) -> str | None:
     return "x"
 
 
+@pytest.mark.parametrize("storage", ["embedded", "linked"])
+def test_exported_wav_script_uses_raw_integers(tmp_path, storage):
+    counts = np.random.default_rng(2).integers(-20000, 20000, 4000, dtype="<i2")
+    source = tmp_path / "record.wav"
+    with wave.open(str(source), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(20)
+        out.writeframes(counts.tobytes())
+    session = tmp_path / "record.speckitsession"
+    create_session(
+        speckit_host.Document(),
+        source,
+        session,
+        storage=storage,
+        wheel_sha256=WHEEL_SHA256,
+        unit="V",
+        gain=1e-4,
+        offset=0.25,
+        start=8,
+        stop=3900,
+        settings=SETTINGS,
+    )
+    opened = speckit_host.Document()
+    replayed = replay_session(
+        opened, session, wheel_sha256=WHEEL_SHA256, source_path=source
+    )
+    assert replayed["status"] == "verified"
+
+    script = export_session(opened, "script", tmp_path / "script.py")
+    arrays = run_script(script, source, tmp_path / "out")
+    volts = 1e-4 * counts.astype(float) + 0.25
+    assert_matches_speckit(arrays, volts[8:3900])
+
+
+def run_script(script: Path, source: Path, out_dir: Path):
+    """Run an exported script in a new process and return its arrays."""
+    search = [str(Path(speckit_host.__file__).parent), os.environ.get("PYTHONPATH", "")]
+    ran = subprocess.run(
+        [sys.executable, script, source, "--out-dir", out_dir],
+        env=os.environ | {"PYTHONPATH": os.pathsep.join(search)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stderr
+    return np.load(out_dir / "arrays.npz")
+
+
+def assert_matches_speckit(arrays, samples: np.ndarray) -> None:
+    """Compare script arrays with SpecKit on the same samples at 20 Hz."""
+    direct = speckit.compute_spectrum(samples, fs=20.0, **SETTINGS)
+    for name in ("f", "asd", "asd_dev", "asd_emp_dev", "nu", "K"):
+        expected = np.asarray(getattr(direct, name), dtype=float)
+        np.testing.assert_allclose(
+            arrays[name], expected, rtol=1e-9, atol=1e-11, err_msg=name
+        )
+
+
 @pytest.mark.parametrize("suffix", [".npy", ".npz", ".csv", ".tsv"])
 @pytest.mark.parametrize("storage", ["embedded", "linked"])
 def test_exported_script_matches_direct_speckit(tmp_path, suffix, storage):
@@ -123,25 +183,10 @@ def test_exported_script_matches_direct_speckit(tmp_path, suffix, storage):
     assert replayed["status"] == "verified"
 
     script = export_session(opened, "script", tmp_path / "script.py")
-    search = [str(Path(speckit_host.__file__).parent), os.environ.get("PYTHONPATH", "")]
-    ran = subprocess.run(
-        [sys.executable, script, source, "--out-dir", tmp_path / "out"],
-        env=os.environ | {"PYTHONPATH": os.pathsep.join(search)},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert ran.returncode == 0, ran.stderr
-
+    arrays = run_script(script, source, tmp_path / "out")
     clean = 2.0 * values + 0.25
     clean[1000] = (clean[999] + clean[1001]) / 2
-    direct = speckit.compute_spectrum(clean[8:3900], fs=20.0, **SETTINGS)
-    arrays = np.load(tmp_path / "out" / "arrays.npz")
-    for name in ("f", "asd", "asd_dev", "asd_emp_dev", "nu", "K"):
-        expected = np.asarray(getattr(direct, name), dtype=float)
-        np.testing.assert_allclose(
-            arrays[name], expected, rtol=1e-9, atol=1e-11, err_msg=name
-        )
+    assert_matches_speckit(arrays, clean[8:3900])
     for fmt in ("png", "svg", "pdf"):
         app = export_session(opened, fmt, tmp_path / f"app.{fmt}")
         assert app.read_bytes() == (tmp_path / "out" / f"figure.{fmt}").read_bytes()

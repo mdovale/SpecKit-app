@@ -96,6 +96,10 @@ shown as "unit not given".
 for a sample interval and `user` for a typed rate. A rate from timestamps
 is stored exactly, with its rounding.
 
+Integer WAV samples keep their raw values. A 16-bit sample of `-32768` is
+read as `-32768.0`, not as `-1.0`. The file does not say how many volts one
+count is, so the user gives that number as `gain`.
+
 Findings are `nan`, `infinity`, `gaps`, `non_uniform_timestamps` and
 `clipping`, each with a count and a first index. Clipping is a warning.
 Gaps and non-uniform times refuse `confirm_import` with
