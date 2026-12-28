@@ -1,0 +1,19 @@
+# The shared host and renderer behind the macOS, Windows and Web apps.
+[workspace]
+resolver = "3"
+members = ["crates/format", "crates/host", "crates/render"]
+# The WebAssembly and Python bindings keep their own lockfiles.
+exclude = ["crates/web", "crates/python", "spikes"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+speckit-format = { path = "crates/format" }
+speckit-host = { path = "crates/host" }
+speckit-render = { path = "crates/render" }
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip keeps every f64 exact through session.json.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
