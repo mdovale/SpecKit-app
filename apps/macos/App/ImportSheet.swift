@@ -62,7 +62,6 @@ struct ImportSheet: View {
         .onChange(of: focused) { old, _ in
             if let old { model.commitImportField(old) }
         }
-        .accessibilityLabel("Import confirmation")
     }
 
     private var canConfirm: Bool {

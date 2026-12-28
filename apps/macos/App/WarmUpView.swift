@@ -31,7 +31,6 @@ struct WarmUpView: View {
         }
         .padding(24)
         .frame(minWidth: 420)
-        .accessibilityLabel("First launch warm-up")
     }
 
     private func clock(_ value: TimeInterval) -> String {
