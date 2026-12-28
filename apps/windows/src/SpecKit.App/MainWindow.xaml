@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Window
+    x:Class="SpecKit.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="SpecKit">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+    <Grid AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop"
+          AutomationProperties.Name="SpecKit session">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <CommandBar Grid.Row="0" DefaultLabelPosition="Right"
+                    AutomationProperties.Name="Commands">
+            <AppBarButton x:Name="OpenButton" Label="Open" Icon="OpenFile"
+                          Click="OnOpen" AutomationProperties.Name="Open">
+                <AppBarButton.KeyboardAccelerators>
+                    <KeyboardAccelerator Modifiers="Control" Key="O" />
+                </AppBarButton.KeyboardAccelerators>
+            </AppBarButton>
+            <AppBarButton x:Name="SaveButton" Label="Save" Icon="Save"
+                          Click="OnSave" AutomationProperties.Name="Save">
+                <AppBarButton.KeyboardAccelerators>
+                    <KeyboardAccelerator Modifiers="Control" Key="S" />
+                </AppBarButton.KeyboardAccelerators>
+            </AppBarButton>
+            <AppBarButton x:Name="SaveAsButton" Label="Save as" Icon="Save" Click="OnSaveAs"
+                          AutomationProperties.Name="Save as">
+                <AppBarButton.KeyboardAccelerators>
+                    <KeyboardAccelerator Modifiers="Control,Shift" Key="S" />
+                </AppBarButton.KeyboardAccelerators>
+            </AppBarButton>
+            <AppBarButton x:Name="ExportPngButton" Label="Export PNG" Icon="Download"
+                          Click="OnExportPng" AutomationProperties.Name="Export PNG">
+                <AppBarButton.KeyboardAccelerators>
+                    <KeyboardAccelerator Modifiers="Control" Key="E" />
+                </AppBarButton.KeyboardAccelerators>
+            </AppBarButton>
+            <AppBarButton x:Name="ExportSvgButton" Label="Export SVG" Click="OnExportSvg"
+                          AutomationProperties.Name="Export SVG" />
+            <AppBarButton x:Name="ExportPdfButton" Label="Export PDF" Click="OnExportPdf"
+                          AutomationProperties.Name="Export PDF" />
+            <AppBarButton x:Name="ExportScriptButton" Label="Export script" Click="OnExportScript"
+                          AutomationProperties.Name="Export Python script" />
+            <AppBarButton Label="Copy Python" Click="OnCopyPython"
+                          AutomationProperties.Name="Copy Python">
+                <AppBarButton.KeyboardAccelerators>
+                    <KeyboardAccelerator Modifiers="Control,Shift" Key="C" />
+                </AppBarButton.KeyboardAccelerators>
+            </AppBarButton>
+        </CommandBar>
+
+        <Grid Grid.Row="1" Padding="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="320" />
+            </Grid.ColumnDefinitions>
+            <Grid Grid.Column="0" RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="180" />
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12">
+                    <TextBlock x:Name="EngineLabel" />
+                    <ProgressRing x:Name="ComputingRing" Width="16" Height="16" IsActive="False" />
+                    <TextBlock x:Name="ComputingText" Text="Computing" Visibility="Collapsed" />
+                    <Button x:Name="StartNewButton" Content="Start a new analysis"
+                            Click="OnStartNew" Visibility="Collapsed" />
+                    <Button x:Name="ChooseSourceButton" Content="Choose the original record"
+                            Click="OnChooseSource" Visibility="Collapsed" />
+                </StackPanel>
+                <TextBlock x:Name="BannerText" Grid.Row="1" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" />
+                <Border x:Name="PageBorder" Grid.Row="2" Background="White" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" SizeChanged="OnPageSizeChanged">
+                    <Image x:Name="PageImage" Stretch="Uniform"
+                           AutomationProperties.Name="Amplitude spectral density page" />
+                </Border>
+                <TextBlock Grid.Row="3" x:Name="TableSummary" />
+                <ScrollViewer Grid.Row="4" HorizontalScrollMode="Auto"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollMode="Disabled"
+                              VerticalScrollBarVisibility="Disabled">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <StackPanel x:Name="TableHeader" Orientation="Horizontal"
+                                    Padding="12,0,0,0" />
+                        <ListView Grid.Row="1" x:Name="TableList"
+                                  AutomationProperties.Name="Spectrum table"
+                                  ContainerContentChanging="OnTableRow"
+                                  SelectionMode="None">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem"
+                                       BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                    <Setter Property="MinHeight" Value="24" />
+                                    <Setter Property="Padding" Value="12,0,0,0" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+            <ScrollViewer Grid.Column="1" Padding="12,0,0,0"
+                          AutomationProperties.Name="Inspector">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Signal" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Name="SignalText" TextWrapping="Wrap" />
+                    <TextBlock Text="Start sample" />
+                    <TextBox x:Name="StartBox" AutomationProperties.Name="Start sample" />
+                    <TextBlock Text="Stop sample" />
+                    <TextBox x:Name="StopBox" AutomationProperties.Name="Stop sample" />
+                    <TextBlock Text="Uncertainty" />
+                    <ComboBox x:Name="UncertaintyKind" AutomationProperties.Name="Uncertainty kind">
+                        <x:String>analytic</x:String>
+                        <x:String>empirical</x:String>
+                    </ComboBox>
+                    <ComboBox x:Name="SigmaBox" AutomationProperties.Name="Sigma width">
+                        <x:String>1</x:String>
+                        <x:String>2</x:String>
+                        <x:String>3</x:String>
+                    </ComboBox>
+                    <TextBlock Text="Jdes" />
+                    <TextBox x:Name="JdesBox" AutomationProperties.Name="Jdes" />
+                    <TextBlock Text="Kdes" />
+                    <TextBox x:Name="KdesBox" AutomationProperties.Name="Kdes" />
+                    <TextBlock Text="win" />
+                    <TextBox x:Name="WinBox" AutomationProperties.Name="win" />
+                    <TextBlock Text="psll" />
+                    <TextBox x:Name="PsllBox" AutomationProperties.Name="psll" />
+                    <TextBlock Text="order" />
+                    <TextBox x:Name="OrderBox" AutomationProperties.Name="order" />
+                    <TextBlock Text="olap" />
+                    <TextBox x:Name="OlapBox" AutomationProperties.Name="olap" />
+                    <TextBlock Text="scheduler" />
+                    <TextBox x:Name="SchedulerBox" AutomationProperties.Name="scheduler" />
+                    <Button x:Name="ApplyButton" Content="Apply" Click="OnApply" AutomationProperties.Name="Apply analysis" />
+                    <TextBlock x:Name="NotesText" TextWrapping="Wrap" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <Grid Grid.Row="2" Padding="12,0,12,8" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="PythonBox" IsReadOnly="True" TextWrapping="Wrap"
+                     AutomationProperties.Name="Python command" />
+            <Button Grid.Column="1" Content="Copy" Click="OnCopyPython"
+                    AutomationProperties.Name="Copy Python command" />
+        </Grid>
+
+        <Border x:Name="WarmUpPane" Grid.Row="1" Visibility="Collapsed"
+                Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                AutomationProperties.Name="First launch compile">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
+                <TextBlock Text="Preparing the engine" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <ItemsControl x:Name="WarmUpSteps" AutomationProperties.Name="Compile steps" />
+                <TextBlock x:Name="WarmUpClock" />
+                <TextBlock x:Name="WarmUpFailure" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <InfoBar x:Name="ErrorBar" Grid.Row="3" IsOpen="False" Severity="Error"
+                 IsClosable="True" AutomationProperties.Name="Error">
+            <InfoBar.ActionButton>
+                <Button Content="Copy" Click="OnCopyError" AutomationProperties.Name="Copy error" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+    </Grid>
+</Window>
