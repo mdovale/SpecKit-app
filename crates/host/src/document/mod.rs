@@ -448,7 +448,7 @@ impl Document {
         self.replay = None;
         self.result = None;
         self.pending = None;
-        self.ledger = Ledger::new(1);
+        self.ledger.restart_session(1);
         self.saved = SavedBundle {
             analyses: Vec::new(),
             figures: Vec::new(),
@@ -1396,7 +1396,7 @@ impl Document {
         self.draft = None;
         self.engine = None;
         self.pending = None;
-        self.ledger = Ledger::new(self.revision);
+        self.ledger.restart_session(self.revision);
         self.settings = default_settings();
         let analysis = manifest
             .analyses

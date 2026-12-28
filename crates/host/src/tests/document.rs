@@ -1705,3 +1705,41 @@ fn exported_script_uses_product_loaders_and_png_scale_four() {
         }
     }
 }
+
+#[test]
+fn late_reply_for_the_previous_record_is_refused() {
+    let mut doc = Document::new(None);
+    import_confirm(&mut doc, "a.npy", &npy_bytes(&sine(16)), json!({}));
+    let (old, _) = call(&mut doc, json!({"op": "compute_request"}), &[]);
+    import_confirm(&mut doc, "b.npy", &npy_bytes(&sine(32)), json!({}));
+    let (new, _) = call(&mut doc, json!({"op": "compute_request"}), &[]);
+    assert_eq!(old["request"]["revision"], new["request"]["revision"]);
+
+    let (spec, payload) = arrays_payload(&fake_arrays(4));
+    let mut header = json!({
+        "schema": "speckit-request/1",
+        "id": old["request"]["id"],
+        "op": "compute",
+        "revision": old["request"]["revision"],
+        "destination": "spectrum",
+        "kind": "full",
+        "ok": true,
+        "engine": engine_record(),
+        "plan_digest": DIGEST,
+        "arrays": spec,
+    });
+    let late = expect_ok(
+        &mut doc,
+        json!({"op": "accept_reply", "reply": header}),
+        &payload,
+    );
+    assert_eq!(late["accepted"], false);
+    assert_eq!(late["reason"], "unknown");
+    header["id"] = new["request"]["id"].clone();
+    let current = expect_ok(
+        &mut doc,
+        json!({"op": "accept_reply", "reply": header}),
+        &payload,
+    );
+    assert_eq!(current["accepted"], true);
+}

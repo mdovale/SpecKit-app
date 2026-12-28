@@ -100,6 +100,14 @@ impl Ledger {
         }
     }
 
+    /// Start over for another session. Ids keep increasing, so a late reply
+    /// for the previous session cannot match a new request.
+    pub fn restart_session(&mut self, revision: u64) {
+        let next_id = self.next_id;
+        *self = Self::new(revision);
+        self.next_id = next_id;
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
