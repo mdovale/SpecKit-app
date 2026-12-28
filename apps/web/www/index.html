@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' blob:; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SpecKit</title>
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body>
+    <div id="boot" class="boot" role="status" aria-live="polite">
+      <h1>SpecKit</h1>
+      <p id="boot-step">Starting</p>
+      <p id="boot-bytes"></p>
+      <ol id="boot-steps"></ol>
+    </div>
+
+    <div id="app" hidden>
+      <header class="toolbar">
+        <h1>SpecKit</h1>
+        <p id="session-title">No record open</p>
+        <div class="toolbar-actions">
+          <button id="open-btn" type="button">Open</button>
+          <button id="save-btn" type="button" disabled>Save</button>
+          <button id="save-as-btn" type="button" disabled>Save as</button>
+          <button id="export-png-btn" type="button" disabled>Export PNG</button>
+          <button id="export-svg-btn" type="button" disabled>Export SVG</button>
+          <button id="export-pdf-btn" type="button" disabled>Export PDF</button>
+          <button id="export-script-btn" type="button" disabled>Export Python</button>
+          <button id="signals-btn" type="button" class="narrow-only">Signal</button>
+          <button id="inspector-btn" type="button" class="narrow-only">Inspector</button>
+        </div>
+        <input id="file-input" type="file" accept=".npy,.npz,.csv,.tsv,.wav,.speckitsession" hidden />
+      </header>
+
+      <div class="workspace">
+        <aside id="signal-panel" class="panel" aria-label="Signal">
+          <div class="panel-head">
+            <h2>Signal</h2>
+            <button type="button" class="narrow-only dismiss" data-dismiss="signal-panel">Close</button>
+          </div>
+          <dl id="signal-fields">
+            <div><dt>File</dt><dd id="signal-name">none</dd></div>
+            <div><dt>Channel</dt><dd id="signal-channel">none</dd></div>
+            <div><dt>Samples</dt><dd id="signal-samples">none</dd></div>
+            <div><dt>Sample rate</dt><dd id="signal-rate">none</dd></div>
+            <div><dt>Unit</dt><dd id="signal-unit">unit not given</dd></div>
+            <div><dt>Gain</dt><dd id="signal-gain">1</dd></div>
+            <div><dt>Offset</dt><dd id="signal-offset">0</dd></div>
+          </dl>
+          <p id="signal-findings"></p>
+        </aside>
+
+        <main class="plot-area">
+          <div class="result-head">
+            <p id="engine-label" tabindex="0">No result</p>
+            <p id="result-status"></p>
+          </div>
+          <figure id="plot-figure">
+            <img id="plot" alt="No spectrum yet." hidden />
+          </figure>
+          <p id="progress" aria-live="polite"></p>
+          <p id="error" role="alert"></p>
+          <div id="error-actions" hidden>
+            <button id="copy-error-btn" type="button">Copy error</button>
+            <button id="recompute-btn" type="button">Compute again</button>
+          </div>
+          <section id="replay-box" hidden>
+            <h2>Replay</h2>
+            <ul id="replay-reasons"></ul>
+            <p id="replay-compare"></p>
+            <button id="recompute-new-btn" type="button" hidden>Start a new analysis</button>
+            <button id="provide-source-btn" type="button" hidden>Choose the source file</button>
+          </section>
+          <details>
+            <summary>Spectrum table</summary>
+            <div class="table-wrap">
+              <table id="spectrum-table">
+                <caption id="table-caption">No values yet</caption>
+                <thead id="table-head"></thead>
+                <tbody id="table-body"></tbody>
+              </table>
+            </div>
+          </details>
+        </main>
+
+        <aside id="inspector-panel" class="panel" aria-label="Inspector">
+          <div class="panel-head">
+            <h2>Inspector</h2>
+            <button type="button" class="narrow-only dismiss" data-dismiss="inspector-panel">Close</button>
+          </div>
+          <form id="analysis-form">
+            <label>Start sample <input id="start" name="start" type="number" step="1" min="0" /></label>
+            <label>Stop sample <input id="stop" name="stop" type="number" step="1" min="1" /></label>
+            <fieldset>
+              <legend>Uncertainty</legend>
+              <label>Kind
+                <select id="uncertainty-kind">
+                  <option value="analytic">analytic</option>
+                  <option value="empirical">empirical</option>
+                </select>
+              </label>
+              <label>Width
+                <select id="uncertainty-sigma">
+                  <option value="1">±1 sigma</option>
+                  <option value="2">±2 sigma</option>
+                  <option value="3">±3 sigma</option>
+                </select>
+              </label>
+            </fieldset>
+            <label>Jdes <input id="Jdes" type="number" step="1" /></label>
+            <label>Kdes <input id="Kdes" type="number" step="1" /></label>
+            <label>win <input id="win" type="text" /></label>
+            <label>psll <input id="psll" type="number" step="any" /></label>
+            <label>olap <input id="olap" type="text" /></label>
+            <label>order <input id="order" type="number" step="1" /></label>
+            <label>scheduler <input id="scheduler" type="text" /></label>
+            <button id="apply-btn" type="submit">Apply</button>
+          </form>
+        </aside>
+      </div>
+
+      <footer class="code-bar">
+        <label for="python-line">Python</label>
+        <textarea id="python-line" readonly rows="2"></textarea>
+        <button id="copy-python-btn" type="button">Copy</button>
+      </footer>
+    </div>
+
+    <dialog id="import-dialog">
+      <form method="dialog" id="import-form">
+        <h2>Confirm the import</h2>
+        <p id="import-summary"></p>
+        <p id="import-needs"></p>
+        <label>Channel
+          <select id="draft-channel"></select>
+        </label>
+        <label>Sample rate (Hz)
+          <input id="draft-rate" type="number" step="any" />
+        </label>
+        <label>Sample interval (s)
+          <input id="draft-interval" type="number" step="any" />
+        </label>
+        <label>Time column
+          <select id="draft-time-column"></select>
+        </label>
+        <label>Start time
+          <input id="draft-start-time" type="text" />
+        </label>
+        <label>CSV header
+          <select id="draft-csv-header">
+            <option value="detect">detect</option>
+            <option value="present">present</option>
+            <option value="absent">absent</option>
+          </select>
+        </label>
+        <label>Unit
+          <input id="draft-unit" type="text" />
+        </label>
+        <label>Gain
+          <input id="draft-gain" type="number" step="any" />
+        </label>
+        <label>Offset
+          <input id="draft-offset" type="number" step="any" />
+        </label>
+        <label>
+          <input id="draft-repair" type="checkbox" />
+          Repair NaN and infinity by interpolation
+        </label>
+        <p id="import-findings"></p>
+        <p class="dialog-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button id="import-cancel" type="button">Cancel</button>
+          <button id="import-confirm" type="submit" value="confirm">Confirm</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="storage-dialog">
+      <form method="dialog" id="storage-form">
+        <h2>Save the session</h2>
+        <p>A browser does not reveal a file path. A linked session stores the file name as its path hint, and replay asks for the file.</p>
+        <label>
+          <input type="radio" name="storage" value="embedded" />
+          Embedded. The session keeps a copy of the record, so the file is larger and opens anywhere.
+        </label>
+        <label>
+          <input type="radio" name="storage" value="linked" />
+          Linked. The session stores only the path hint and checksum, so the original file is needed to replay.
+        </label>
+        <p class="dialog-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button id="storage-cancel" type="button">Cancel</button>
+          <button id="storage-confirm" type="submit" value="save">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="replace-dialog">
+      <form method="dialog">
+        <h2>Replace the open session?</h2>
+        <p>The open session has unsaved changes.</p>
+        <p class="dialog-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button id="replace-cancel" type="button" value="cancel">Keep the session</button>
+          <button id="replace-confirm" type="submit" value="replace">Replace</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="source-dialog">
+      <form method="dialog">
+        <h2>Choose the source file</h2>
+        <p id="source-hint"></p>
+        <input id="source-input" type="file" />
+        <p class="dialog-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button id="source-cancel" type="button">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
