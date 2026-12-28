@@ -6,8 +6,8 @@ replays `.speckitsession` files, and exports the figure and the Python
 script.
 
 The measurements below are from one Windows development host. They are not
-a clean-machine result. Window checks that need a person at the console
-are listed at the end and marked **[verify]**.
+a clean-machine result. The checks made in the open window, and those
+still marked **[verify]**, are listed at the end.
 
 ## Build
 
@@ -38,8 +38,8 @@ workflow behind the window with the real host and the real engine. A
 scripted screen answers the questions, and one thread stands in for the
 interface thread.
 
-On the development host the build has 0 warnings and all 44 tests pass in
-about 2.5 minutes. The first test compiles the kernels.
+On the development host the build has 0 warnings and all 47 tests pass in
+about 3 minutes. The first test compiles the kernels.
 
 ## Check
 
@@ -56,7 +56,7 @@ A `.speckitsession` path on the command line opens that file.
 
 ## Measured results
 
-Published folder size: 606,488,657 bytes.
+Published folder size: 608,861,349 bytes.
 
 | Check | Result |
 |---|---|
@@ -102,38 +102,40 @@ If the window stops with an unexpected error, the reason is in
 - Code signing
 - A file association in the registry
 
-## Window checks **[verify]**
+## Checked in the open window
 
-Nobody has opened this window yet. A session without a visible desktop
-cannot create a WinUI window, so these steps need a person at the screen.
-They take about ten minutes.
+These steps ran on the development host in a signed-in session, on
+December 28, 2026. A script pressed the controls through Windows UI
+Automation and took pictures of the window. No person used the app.
 
-1. Start `SpecKit.exe` with no `%LOCALAPPDATA%\SpecKit` folder. After half
-   a second the view "Preparing the engine" lists four steps and its clock
-   runs. Then the window shows the command bar, page area, table,
-   inspector and Python bar, and cannot be made smaller than 960 by 640.
-2. Drop `fixture.npy`. The form asks for the sample rate. Type 20.
-   Confirm becomes available about a third of a second later. Clear Gain:
-   the form says that gain must be a number. Type 1 and confirm. The page
-   shows the ASD with its sigma band.
-3. Type 40 in Jdes and press Enter. Start another change while it
-   computes. The old page stays dimmed, and the last settings are the ones
-   computed. Clear Start sample and press Apply: the app refuses it.
-4. Open a CSV with a time column. Choose that column. The sample rate
-   follows from it, and the choice stays after other fields change.
-5. Save. The button stays disabled until embedded or linked is chosen.
-   Change a setting and close the window: the app offers Save, Discard and
-   Cancel.
-6. Open the saved session. The saved page appears first with
-   `Saved result, not recomputed`, then the replay result. Click into a
-   setting and out again: the replay result stays. Export PNG, SVG, PDF
-   and the Python script.
-7. Move the record of a linked session and open the session. The app asks
-   for the record. Cancel. `Choose the original record` stays available.
-8. Resize the window and change the display scale. The page is sharp after
-   a moment. The table columns stay under their headers and scroll
-   sideways.
-9. Start Narrator. It reads each table row with its column names, and the
-   banner when the replay ends. Tab reaches every control.
-10. Start a calculation on a large record and close the window. It closes
-    at once, and Task Manager shows no `python.exe` left from the app.
+| Step | Result |
+|---|---|
+| Start with an empty cache | "Preparing the engine" names five steps, from "Start the engine" on, and its clock runs. The app is ready after about 25 s |
+| Start with a filled cache | ready after about 3 s |
+| Open `fixture.npy` and type the sample rate | the import form accepts it |
+| Type a word in Gain | "Gain must be a number." appears and Confirm is disabled |
+| Confirm | 180 bins with the ±1 sigma band |
+| Set Jdes 40, Kdes 10, olap 0.5 and apply | 33 bins |
+| Set Jdes to -4 | SpecKit's error is shown, the old page is dimmed and export is disabled |
+| Save embedded, save linked | Save stays disabled until one is chosen; both files are written |
+| Save an embedded session as linked | the app asks for the original record, then writes the file |
+| Reopen both sessions | the digest matched, largest difference 0 |
+| Open a session from the macOS app | verified, largest difference 1.04e-14 |
+| Open a linked session whose record moved | the saved page stays, the app asks for the record, and replay is then verified |
+| Start with a path that does not exist | the error names the path |
+| Export PNG, SVG, PDF and the Python script | four files written |
+| Resize to 1700 by 1000 and to 960 by 640 | the page and table follow |
+| Close the window | closed within 1 s, no engine process left |
+
+## Not checked yet **[verify]**
+
+- Dropping a file on the window
+- Changing a setting while a calculation runs, in the window. The
+  controller tests cover this with a scripted screen
+- Choosing a time column in the form. `SpecKit.Check.exe` covers the import
+- The Save, Discard and Cancel question when the window closes with
+  unsaved changes
+- Another display scale
+- Narrator, and reaching every control with Tab
+- A new user going from file to spectrum in under one minute
+- A Windows PC without Python or developer tools
