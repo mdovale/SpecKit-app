@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var warmUpObservation: Any?
 
     static func main() {
+        _ = SessionDocumentController()
         let app = NSApplication.shared
         app.delegate = shared
         app.setActivationPolicy(.regular)
@@ -58,13 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let ext = url.pathExtension.lowercased()
         NSDocumentController.shared.noteNewRecentDocumentURL(url)
         if ext == "speckitsession" {
-            let empty = (NSDocumentController.shared.currentDocument as? SessionDocument)
-                .flatMap { $0.model.isEmptyUntitled ? $0 : nil }
             NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, error in
                 if let error {
                     NSAlert(error: error).runModal()
-                } else {
-                    empty?.close()
                 }
             }
             return

@@ -10,8 +10,10 @@ final class SessionDocument: NSDocument {
 
     nonisolated override class var autosavesInPlace: Bool { false }
 
+    /// AppKit creates a concurrently read document on a background thread.
+    /// This class belongs to the main actor, so that would end the app.
     nonisolated override class func canConcurrentlyReadDocuments(ofType typeName: String) -> Bool {
-        true
+        false
     }
 
     override func makeWindowControllers() {
@@ -56,82 +58,17 @@ final class SessionDocument: NSDocument {
         let name = box.value ?? fallback
         let path = box.path
         if Self.isSessionType(typeName) {
-            if Thread.isMainThread {
-                try hopToModel {
-                    try self.model.openSession(data: data, name: name)
-                }
-            } else {
-                try decodeOpen(data: data, name: name)
+            try hopToModel {
+                try self.model.openSession(data: data, name: name)
             }
             return
         }
         onMain { self.openedRecord = true }
-        if Thread.isMainThread {
-            try hopToModel {
-                try self.model.importRecord(data: data, name: name, path: path)
-            }
-        } else {
-            try decodeImport(data: data, name: name, path: path)
+        try hopToModel {
+            try self.model.importRecord(data: data, name: name, path: path)
         }
         DispatchQueue.main.async { [weak self] in
             self?.clearRecordFileURL()
-        }
-    }
-
-    private nonisolated func decodeOpen(data: Data, name: String) throws {
-        final class FlowBox: @unchecked Sendable {
-            var flow: SessionFlow?
-        }
-        let box = FlowBox()
-        DispatchQueue.main.sync {
-            MainActor.assumeIsolated { box.flow = self.model.flow }
-        }
-        guard let flow = box.flow else {
-            throw HostError(code: "closed", message: "the document closed")
-        }
-        _ = try flow.host.call(["op": "open", "name": name], payload: data)
-        let state = try flow.host.state()
-        DispatchQueue.main.sync {
-            MainActor.assumeIsolated {
-                self.model.apply(state)
-                self.model.startEngineIfNeeded()
-            }
-        }
-    }
-
-    private nonisolated func decodeImport(data: Data, name: String, path: String?) throws {
-        final class FlowBox: @unchecked Sendable {
-            var flow: SessionFlow?
-        }
-        let box = FlowBox()
-        DispatchQueue.main.sync {
-            MainActor.assumeIsolated { box.flow = self.model.flow }
-        }
-        guard let flow = box.flow else {
-            throw HostError(code: "closed", message: "the document closed")
-        }
-        var command: [String: Any] = [
-            "op": "import",
-            "session_id": UUID().uuidString,
-            "name": name,
-        ]
-        if let path {
-            command["path"] = path
-            flow.lastSourcePath = path
-        } else {
-            command["path"] = NSNull()
-        }
-        _ = try flow.host.call(command, payload: data)
-        let state = try flow.host.state()
-        if let path {
-            let sha = JSONValue.dict(state, "draft")?["sha256"] as? String
-                ?? JSONValue.dict(state, "signal")?["sha256"] as? String
-            if let sha {
-                BookmarkStore.shared.remember(url: URL(fileURLWithPath: path), sha256: sha)
-            }
-        }
-        DispatchQueue.main.sync {
-            MainActor.assumeIsolated { self.model.apply(state) }
         }
     }
 
