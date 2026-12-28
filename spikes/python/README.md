@@ -33,6 +33,13 @@ On macOS the crate config passes `-undefined dynamic_lookup`. Copy the
 `.dylib` to the extension suffix of the interpreter that will import it.
 On Linux the built file is `libspike_python.so`.
 
+On Windows the MSVC toolchain is required. The built file is
+`spike_python.dll`; copy it to `spike_python.pyd`. `PYO3_PYTHON` can name the
+`python.exe` of the folder that `../windows` builds. That Python ignores
+`PYTHONPATH` and does not search the script's folder, so an exported script
+finds the renderer only when `spike_python.pyd` is in the bundle's `engine`
+folder.
+
 ## Run the checks
 
 ```sh
