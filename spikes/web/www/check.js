@@ -527,10 +527,12 @@ export async function runCheck() {
       return { pass: true, skipped: true, reason: "native-numpy.speckitsession was not on the server" };
     }
     const nativeBytes = await fetchBytes("./native-numpy.speckitsession");
-    await page.openSessionBytes(nativeBytes);
+    const opened = await page.openSessionBytes(nativeBytes);
     const replay = await page.replayOpened();
+    const parity = parityAgainst(replay.arrays, opened.arrays);
     return {
-      pass: replay.plan_digest === EXPECTED_DIGEST,
+      pass: replay.plan_digest === EXPECTED_DIGEST && parity.pass,
+      parity,
       skipped: false,
       digest: replay.plan_digest,
       backend_change: replay.backend_change,
