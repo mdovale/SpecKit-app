@@ -228,9 +228,9 @@ public sealed partial class MainWindow : Window, IAppScreen
         var linked = new RadioButton { Content = "Linked", GroupName = "storage" };
         var panel = new StackPanel { Spacing = 8 };
         panel.Children.Add(embedded);
-        panel.Children.Add(Wrapped(_view.StorageEmbeddedHelp));
+        panel.Children.Add(Paragraph(_view.StorageEmbeddedHelp));
         panel.Children.Add(linked);
-        panel.Children.Add(Wrapped(_view.StorageLinkedHelp));
+        panel.Children.Add(Paragraph(_view.StorageLinkedHelp));
         var dialog = new ContentDialog
         {
             Title = "Save session",
@@ -254,7 +254,7 @@ public sealed partial class MainWindow : Window, IAppScreen
         ContentDialogResult answer = await ShowAsync(new ContentDialog
         {
             Title = "The saved session does not match",
-            Content = Wrapped(string.Join("\n", reasons)),
+            Content = Paragraph(string.Join("\n", reasons)),
             PrimaryButtonText = canRecompute ? "Start a new analysis" : "",
             CloseButtonText = "Keep saved result",
         });
@@ -266,7 +266,7 @@ public sealed partial class MainWindow : Window, IAppScreen
         return await ShowAsync(new ContentDialog
         {
             Title = title,
-            Content = Wrapped(message),
+            Content = Paragraph(message),
             PrimaryButtonText = yes,
             CloseButtonText = no,
         }) == ContentDialogResult.Primary;
@@ -277,7 +277,7 @@ public sealed partial class MainWindow : Window, IAppScreen
         return await ShowAsync(new ContentDialog
         {
             Title = "Unsaved changes",
-            Content = Wrapped("Save this session before closing?"),
+            Content = Paragraph("Save this session before closing?"),
             PrimaryButtonText = "Save",
             SecondaryButtonText = "Discard",
             CloseButtonText = "Cancel",
@@ -294,7 +294,7 @@ public sealed partial class MainWindow : Window, IAppScreen
         return await ShowAsync(new ContentDialog
         {
             Title = "Numba could not compile",
-            Content = Wrapped(reason),
+            Content = Paragraph(reason),
             PrimaryButtonText = "Continue with NumPy fallback",
             SecondaryButtonText = "Try again",
             CloseButtonText = "Cancel",
@@ -322,14 +322,9 @@ public sealed partial class MainWindow : Window, IAppScreen
         }
     }
 
-    private static ScrollViewer Wrapped(string text)
-    {
-        return new ScrollViewer
-        {
-            MaxHeight = 320,
-            Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
-        };
-    }
+    /// <summary>Dialog text. The dialog itself scrolls when the text is long.</summary>
+    private static TextBlock Paragraph(string text) =>
+        new() { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
 
     public void Refresh()
     {
