@@ -76,18 +76,16 @@ def layout(width: float, height: float, plot: dict, font_sha: str) -> dict:
                 },
             }
         ],
-        "legend": {
-            "x": plot["x"] + plot["width"] - 78.0,
-            "y": plot["y"] + 4.0,
-            "style": {"font_id": "body", "size_pt": 7.0, "color": ink},
-            "background": [255, 255, 255, 230],
-        },
+        "legend": None,
         "texts": [
             {
                 "x": plot["x"],
                 "y": height - 16.0,
                 "line_height_pt": 8.0,
-                "text": "Reference spectrum from 8000 samples.\nBand edges are asd \u2212/+ asd_dev.",
+                "text": (
+                    "Reference spectrum from 8000 samples.\n"
+                    "Band: asd \u2212/+ asd_dev. Circles: one average."
+                ),
                 "style": {"font_id": "body", "size_pt": 6.0, "color": ink},
             }
         ],
@@ -150,10 +148,18 @@ def main() -> None:
     )
     # Keep the two-line note above the lower margin on the larger page.
     custom["texts"][0]["y"] = 240.0
-    custom["legend"]["x"] = 62.0 + 430.0 - 90.0
+    # One explicit variant keeps a legend so legend drawing stays covered.
+    with_legend = layout(246.0, 180.0, small_plot, font_sha)
+    with_legend["legend"] = {
+        "x": small_plot["x"] + small_plot["width"] - 78.0,
+        "y": small_plot["y"] + 4.0,
+        "style": {"font_id": "body", "size_pt": 7.0, "color": [20, 20, 20, 255]},
+        "background": [255, 255, 255, 230],
+    }
 
     write_json(os.path.join(out_dir, "layout.json"), small)
     write_json(os.path.join(out_dir, "layout_custom.json"), custom)
+    write_json(os.path.join(out_dir, "layout_legend.json"), with_legend)
 
     # Product default: log-log axes and a ±3σ band. Bin 0 lower edge is negative.
     loglog_dir = os.path.join(out_dir, "loglog_3sigma")
@@ -165,7 +171,7 @@ def main() -> None:
     loglog["series"][0]["band"]["label"] = "\u00b13\u03c3"
     loglog["texts"][0]["text"] = (
         "Reference spectrum from 8000 samples.\n"
-        "Band edges are asd \u2212/+ 3 asd_dev."
+        "Band: asd \u2212/+ 3 asd_dev. Circles: one average."
     )
     write_json(os.path.join(loglog_dir, "layout.json"), loglog)
 
@@ -182,7 +188,7 @@ def main() -> None:
     nano_linear["y"]["max"] = nano_hi * 1.05
     nano_linear["series"][0]["band"]["label"] = "\u00b13\u03c3"
     nano_linear["texts"][0]["text"] = (
-        "Record scaled by 1e-9.\nBand edges are asd \u2212/+ 3 asd_dev."
+        "Record scaled by 1e-9.\nBand: asd \u2212/+ 3 asd_dev. Circles: one average."
     )
     write_json(os.path.join(nano_linear_dir, "layout.json"), nano_linear)
 
@@ -194,7 +200,7 @@ def main() -> None:
     nano_log["y"]["max"] = 2.0e-9
     nano_log["series"][0]["band"]["label"] = "\u00b13\u03c3"
     nano_log["texts"][0]["text"] = (
-        "Record scaled by 1e-9.\nBand edges are asd \u2212/+ 3 asd_dev."
+        "Record scaled by 1e-9.\nBand: asd \u2212/+ 3 asd_dev. Circles: one average."
     )
     write_json(os.path.join(nano_log_dir, "layout.json"), nano_log)
 
