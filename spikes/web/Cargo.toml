@@ -1,0 +1,21 @@
+# Prototype WebAssembly binding for the shared host and renderer.
+# This crate is its own workspace so the parent spikes lockfile stays put.
+[workspace]
+
+[package]
+name = "spike-web"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+js-sys = "=0.3.108"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
+spike-format = { path = "../format" }
+spike-host = { path = "../host" }
+spike-render = { path = "../render" }
+wasm-bindgen = "=0.2.131"
