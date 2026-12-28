@@ -11,7 +11,7 @@ calibration and names the backend. The Rust crates in `../format`, `../host` and
 `../render` store the archive and draw the page. The binding in this
 directory only converts JSON, bytes and errors.
 
-The schema is `speckit-session-spike/0`. Later versions do not promise to
+The schema is `speckit-session-spike/1`. Later versions do not promise to
 read these files.
 
 ## Build the binding
@@ -71,6 +71,18 @@ paths, given as environment variables:
 | `SPECKIT_PIN314` | the pinned Python with Numba |
 | `SPECKIT_PIN314NP` | the pinned Python without Numba |
 
+`write_session` takes the time fields `sample_rate_hz`, `sample_interval_s`,
+`time_column` and `start_time`. A WAV file needs none of them: the host
+reads the rate from the file. An `.npy` or `.npz` file needs a sample rate
+or a sample interval. A CSV or TSV file needs one of those, or a time
+column of timestamps in seconds. The rate stored in the session is the
+rate the host inspection returns. When the table has a header, the time
+column and the channel are stored as names, so they cannot name the same
+column twice. `start_time` is either `{"kind": "seconds", "value": ...}`
+or `{"kind": "timestamp", "value": "..."}`. A calendar time keeps its
+RFC 3339 text. Replay inspects the source again with the stored fields
+and refuses the session if that rate differs from the stored rate.
+
 ## Public functions
 
 Binding (`spike_python`): `inspect`, `decode_channel`, `write_session`,
@@ -87,10 +99,34 @@ marks the saved arrays as historical and stops. Recomputing then needs
 with a new identifier, and it is refused when the original source bytes
 are missing or changed.
 
-The exported script loads the original `.npy` file, checks the checksum,
-pins and digest, calls `SpectrumAnalyzer`, and writes `.npz` arrays. Other
-source formats are refused at export. The page names the backend that ran,
-even when the saved analysis used another one. The script checks the
-SpecKit wheel only when `--wheel` is given, and says so otherwise. If the
-renderer binding is missing it still writes the arrays, prints that no
-figure was written, and exits with a nonzero status.
+The exported script checks the original file's SHA-256 against the
+session, then loads the `.npy`, `.npz`, `.csv`, `.tsv` or `.wav` file,
+checks the pins and digest, calls `SpectrumAnalyzer`, and writes `.npz`
+arrays. A changed file stops at the checksum. The loaders live in
+`spike_loaders.py`. Each one takes the file bytes and the stored channel
+and returns float64 samples. An `.npy` file is `np.load` with
+`allow_pickle=False`. An `.npz` lookup first tries the full channel
+name as a member. If that member is missing, the name splits at the last
+`/`, and the last part is the column.
+CSV and TSV use the `csv` module after a UTF-8 decode that strips a
+byte-order mark. WAV walks the RIFF chunks and unpacks the samples with
+NumPy. The exporter copies the source of the one loader the session
+needs into the script, so the script needs neither that module nor a
+running app. Channel names match the host: `None` for a 1-D `.npy` or a
+mono WAV, a column index as text for a 2-D `.npy` or a multichannel WAV,
+`stem` or `stem/column` for `.npz`, and a column name or index for CSV
+or TSV. WAV integers keep their stored values. A 24-bit sample of
+`-8388608` is `-8388608.0`. HDF5 is refused. The script records the
+stored sample rate, interval, time column and start time, uses that rate
+as float64, and names those values in its final message. The page names
+the backend that ran, even when the saved analysis used another one. The
+script checks the SpecKit wheel only when `--wheel` is given, and says
+so otherwise. If the renderer binding is missing it still writes the
+arrays, prints that no figure was written, and exits with a nonzero
+status.
+
+The default figure has no legend. Axis titles, the ±1σ band, and the
+one-average marks are read from the axes and the page text. The renderer
+still draws a legend when the layout supplies one. Legends, extra text
+labels and similar items will be added by explicit plotting commands in
+a later milestone.

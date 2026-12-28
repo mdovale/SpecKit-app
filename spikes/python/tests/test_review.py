@@ -33,7 +33,8 @@ def test_exported_page_names_the_backend_that_ran(
     assert completed.returncode == 0, completed.stderr
     entry = f'<entry key="backend">{backend}</entry>'
     assert entry in (out / "figure.svg").read_text(encoding="utf-8")
-    assert completed.stdout.strip().endswith(f"backend {backend}")
+    assert f"backend {backend}" in completed.stdout
+    assert "sample rate" in completed.stdout
 
 
 def test_exported_script_says_when_the_wheel_was_not_checked(
@@ -122,14 +123,16 @@ def test_largest_accepted_record_can_be_reopened(tmp_path, layout):
     assert reopened["mismatches"] == []
 
 
-def test_export_refuses_a_format_the_script_cannot_read(tmp_path, layout):
+def test_export_writes_a_csv_script(tmp_path, layout):
     source = tmp_path / "record.csv"
     values = np.random.default_rng(0).standard_normal(8000)
     source.write_text("v\n" + "\n".join(map(repr, values.tolist())) + "\n")
     session = tmp_path / "csv.speckitsession"
     write_fixture(session, source, layout, channel="v")
-    with pytest.raises(NotImplementedError, match="csv"):
-        export_script(session, tmp_path / "replay.py")
+    script = export_script(session, tmp_path / "replay.py")
+    text = script.read_text()
+    assert "def load_csv(" in text
+    assert "spike_loaders" not in text
 
 
 def test_findings_reach_the_caller(tmp_path, fixture_npy, layout):

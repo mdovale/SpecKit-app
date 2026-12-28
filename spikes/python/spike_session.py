@@ -17,7 +17,9 @@ from pathlib import Path
 import numpy as np
 import spike_python
 
-SCHEMA = "speckit-session-spike/0"
+from spike_loaders import export_imports, exported_loader_source
+
+SCHEMA = "speckit-session-spike/1"
 MAX_DECODED_VALUES = 8_388_608
 # A source file holds more bytes than its decoded values: a header, or text.
 MAX_MEMBER_BYTES = 512 * 1024 * 1024
@@ -156,11 +158,54 @@ def _pack(manifest: dict, embedded: dict, arrays: dict) -> bytes:
     return archive
 
 
+def _inspect_kwargs(
+    source_format: str,
+    sample_rate_hz: float | None,
+    sample_interval_s: float | None,
+    time_column: str | None,
+) -> dict:
+    """Return inspect/decode options. WAV uses the rate stored in the file."""
+    if source_format == "wav":
+        return {}
+    options = {}
+    if sample_rate_hz is not None:
+        options["sample_rate_hz"] = sample_rate_hz
+    if sample_interval_s is not None:
+        options["sample_interval_s"] = sample_interval_s
+    if time_column is not None:
+        options["time_column"] = time_column
+    return options
+
+
+def _column_name(inspection: dict, token: str | None) -> str | None:
+    """Return the inspect name. Allow a column index or an .npz .npy suffix."""
+    if token is None:
+        return None
+    names = [item["name"] for item in inspection["channels"]]
+    candidates = [token]
+    if token.endswith(".npy"):
+        candidates.append(token[: -len(".npy")])
+    for candidate in candidates:
+        if candidate in names:
+            return candidate
+        indexed = f"{candidate}/0"
+        if indexed in names:
+            return indexed
+    if token.isdigit():
+        index = int(token)
+        if 0 <= index < len(names):
+            return names[index] if names[index] is not None else token
+    raise ValueError(f"unknown channel {token!r}")
+
+
 def write_session(
     output_path,
     source_path,
     *,
-    sample_rate_hz: float,
+    sample_rate_hz: float | None = None,
+    sample_interval_s: float | None = None,
+    time_column: str | None = None,
+    start_time: dict | None = None,
     unit: str = "V",
     channel=None,
     gain: float = 1.0,
@@ -180,6 +225,8 @@ def write_session(
     """Compute one analysis and write a ``.speckitsession`` archive.
 
     SpecKit supplies the arrays and the plan digest. The host writes the ZIP.
+    The sample rate stored in the session is the rate the host inspection
+    returns.
     """
     repairs = list(repairs or [])
     if repairs:
@@ -192,31 +239,37 @@ def write_session(
         if wheel_path is None:
             raise ValueError("wheel_sha256 or wheel_path is required")
         wheel_sha256 = sha256_file(Path(wheel_path))
+    options = _inspect_kwargs(
+        source_format, sample_rate_hz, sample_interval_s, time_column
+    )
     inspection = json.loads(
         spike_python.inspect(
             source_bytes,
             source_format,
             MAX_DECODED_VALUES,
-            sample_rate_hz,
+            **options,
         )
     )
+    stored_channel = _column_name(inspection, None if channel is None else str(channel))
+    stored_time = None if time_column is None else _column_name(inspection, time_column)
     samples = np.frombuffer(
         spike_python.decode_channel(
             source_bytes,
             source_format,
             MAX_DECODED_VALUES,
-            channel,
-            sample_rate_hz,
+            stored_channel,
+            **options,
         ),
         dtype="<f8",
     ).copy()
     n_samples = int(samples.size)
     if stop is None:
         stop = n_samples
+    rate_hz = float(inspection["sample_rate_hz"])
     engine = _engine_record(wheel_sha256)
     request = _request(
         {
-            "sample_rate_hz": sample_rate_hz,
+            "sample_rate_hz": rate_hz,
             "gain": gain,
             "offset": offset,
             "repairs": repairs,
@@ -259,10 +312,13 @@ def write_session(
             {
                 "id": signal_id,
                 "source_id": source_id,
-                "channel": channel,
+                "channel": stored_channel,
                 "n_samples": n_samples,
-                "sample_rate_hz": float(sample_rate_hz),
+                "sample_rate_hz": rate_hz,
                 "rate_origin": inspection["rate_origin"],
+                "time_column": stored_time,
+                "sample_interval_s": sample_interval_s,
+                "start_time": start_time,
                 "unit": unit,
                 "gain": float(gain),
                 "offset": float(offset),
@@ -481,13 +537,38 @@ def replay_session(
     source = next(
         item for item in manifest["sources"] if item["id"] == signal["source_id"]
     )
+    options = _inspect_kwargs(
+        source["format"],
+        signal["sample_rate_hz"] if signal["rate_origin"] == "user" else None,
+        signal.get("sample_interval_s"),
+        signal.get("time_column"),
+    )
+    inspection = json.loads(
+        spike_python.inspect(
+            source_bytes[signal["source_id"]],
+            source["format"],
+            MAX_DECODED_VALUES,
+            **options,
+        )
+    )
+    inspected_rate = float(inspection["sample_rate_hz"])
+    if inspected_rate != float(signal["sample_rate_hz"]):
+        result["mismatches"].append(
+            _mismatch(
+                "sample_rate",
+                saved=signal["sample_rate_hz"],
+                inspected=inspected_rate,
+            )
+        )
+        if not recompute_after_mismatch:
+            return result
     samples = np.frombuffer(
         spike_python.decode_channel(
             source_bytes[signal["source_id"]],
             source["format"],
             MAX_DECODED_VALUES,
             signal["channel"],
-            signal["sample_rate_hz"],
+            **options,
         ),
         dtype="<f8",
     ).copy()
@@ -573,9 +654,11 @@ def export_script(session_path, output_path, analysis_id: str | None = None) -> 
     source = next(
         item for item in manifest["sources"] if item["id"] == signal["source_id"]
     )
-    if source["format"] != "npy":
+    if source["format"] == "hdf5":
+        raise NotImplementedError("HDF5 is out of scope")
+    if source["format"] not in ("npy", "npz", "csv", "tsv", "wav"):
         raise NotImplementedError(
-            f"this prototype exports scripts for .npy sources, not {source['format']}"
+            f"this prototype cannot export a script for {source['format']}"
         )
     figure = next(
         (item for item in manifest["figures"] if item["analysis_id"] == analysis["id"]),
@@ -590,6 +673,15 @@ def export_script(session_path, output_path, analysis_id: str | None = None) -> 
         analysis=analysis,
         layout=layout,
         metadata=metadata,
+        loader_source=exported_loader_source(source["format"]),
+        loader_name={
+            "npy": "load_npy",
+            "npz": "load_npz",
+            "csv": "load_csv",
+            "tsv": "load_tsv",
+            "wav": "load_wav",
+        }[source["format"]],
+        loader_imports=export_imports(source["format"]),
     )
     output_path = Path(output_path)
     # Python reads source as UTF-8 on every platform.
@@ -605,6 +697,9 @@ def _export_source(
     analysis: dict,
     layout: dict | None,
     metadata: list[tuple[str, str]],
+    loader_source: str,
+    loader_name: str,
+    loader_imports: str,
 ) -> str:
     settings_json = json.dumps(analysis["settings"])
     uncertainty_json = json.dumps(analysis["uncertainty"])
@@ -612,6 +707,9 @@ def _export_source(
     layout_json = "null" if layout is None else json.dumps(layout)
     metadata_json = json.dumps(metadata)
     repairs_json = json.dumps(signal["repairs"])
+    time_column_json = json.dumps(signal.get("time_column"))
+    interval_json = json.dumps(signal.get("sample_interval_s"))
+    start_time_json = json.dumps(signal.get("start_time"))
     return f'''#!/usr/bin/env python3
 """Standalone replay of one SpecKit analysis.
 
@@ -625,13 +723,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.metadata
-import io
 import json
 import platform
 import sys
 from pathlib import Path
 
-import numpy as np
+{loader_imports}
 
 SOURCE_NAME = {source["original_name"]!r}
 SOURCE_SHA256 = {source["sha256"]!r}
@@ -639,6 +736,10 @@ CHANNEL = {signal["channel"]!r}
 UNIT = {signal["unit"]!r}
 SELECTION_NAME = {selection["name"]!r}
 SAMPLE_RATE_HZ = {float(signal["sample_rate_hz"])!r}
+N_SAMPLES = {int(signal["n_samples"])!r}
+TIME_COLUMN = json.loads({time_column_json!r})
+SAMPLE_INTERVAL_S = json.loads({interval_json!r})
+START_TIME = json.loads({start_time_json!r})
 GAIN = {float(signal["gain"])!r}
 OFFSET = {float(signal["offset"])!r}
 START = {int(selection["start"])!r}
@@ -659,14 +760,10 @@ def sha256_file(path: Path) -> str:
 
 
 def current_engine(wheel_sha256: str) -> dict:
-    try:
-        import numba  # noqa: F401
-        problem = None
-    except Exception as error:  # noqa: BLE001
-        problem = f"{{type(error).__name__}}: {{error}}"
-    from speckit import core
+    import speckit
 
-    enabled = bool(core._NUMBA_ENABLED)
+    status = speckit.numba_status()
+    enabled = bool(status.enabled)
     versions = {{
         name: importlib.metadata.version(name)
         for name in ("numpy", "scipy", "speckit")
@@ -678,7 +775,7 @@ def current_engine(wheel_sha256: str) -> dict:
         reason = None
     else:
         backend = "numpy_fallback"
-        reason = problem or "SpecKit did not enable the installed Numba"
+        reason = status.reason
     return {{
         "backend": backend,
         "fallback_reason": reason,
@@ -717,8 +814,14 @@ def compare_pins(saved: dict, current: dict) -> tuple[list, object]:
     return mismatches, backend_change
 
 
+{loader_source}
+
+
 def load_samples(payload: bytes) -> np.ndarray:
-    values = np.load(io.BytesIO(payload), allow_pickle=False)
+    try:
+        values = {loader_name}(payload, CHANNEL)
+    except Exception as error:
+        raise SystemExit(str(error)) from error
     array = np.asarray(values, dtype=np.float64)
     if array.ndim != 1:
         raise SystemExit("expected a 1-D float64 record")
@@ -777,6 +880,12 @@ def main(argv: list[str] | None = None) -> int:
         print("version pin mismatch:", json.dumps(mismatches), file=sys.stderr)
         return 1
     samples = load_samples(payload)
+    if samples.size != N_SAMPLES:
+        print(
+            f"loaded {{samples.size}} samples, session stores {{N_SAMPLES}}",
+            file=sys.stderr,
+        )
+        return 1
     selected = GAIN * samples[START:STOP] + OFFSET
     from speckit import SpectrumAnalyzer
 
@@ -840,9 +949,19 @@ def main(argv: list[str] | None = None) -> int:
     (out_dir / "figure.pdf").write_bytes(
         spike_python.render_pdf(layout_json, array_bytes, fonts, metadata)
     )
+    time_bits = [f"sample rate {{SAMPLE_RATE_HZ}} Hz"]
+    if SAMPLE_INTERVAL_S is not None:
+        time_bits.append(f"sample interval {{SAMPLE_INTERVAL_S}} s")
+    if TIME_COLUMN is not None:
+        time_bits.append(f"time column {{TIME_COLUMN}}")
+    if START_TIME is not None:
+        time_bits.append(
+            f"start time {{START_TIME['kind']}} {{START_TIME['value']}}"
+        )
     print(
         f"wrote arrays for {{SELECTION_NAME}} in {{UNIT}}; "
-        f"backend {{engine['backend']}}"
+        f"backend {{engine['backend']}}; "
+        + "; ".join(time_bits)
     )
     return 0
 
