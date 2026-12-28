@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/SpecKit.Core/SpecKit.Core.csproj" />
+  <Project Path="src/SpecKit.App/SpecKit.App.csproj" />
+  <Project Path="src/SpecKit.Check/SpecKit.Check.csproj" />
+  <Project Path="tests/SpecKit.Core.Tests/SpecKit.Core.Tests.csproj" />
+</Solution>
