@@ -79,7 +79,7 @@ def main() -> None:
         "single_frequency_hz": float(arrays["f"][mid]),
         "single_segment_length": int(plan.L[mid]),
         "engine": spike_engine.describe(
-            "49aa83a0a29228cf58baed403f34a57fb25227e957bd6eba22b89949f754201d"
+            "c01b6d41f127c5d953419dd6075bcd0a79fa6789168c26df1db0cf7f1dc0d42a"
         ),
     }
     (args.out / "native.json").write_text(json.dumps(meta, indent=2) + "\n")

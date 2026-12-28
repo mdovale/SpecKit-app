@@ -4,7 +4,7 @@ import { loadPyodide } from "./pyodide/pyodide.mjs";
 const INDEX_URL = new URL("./pyodide/", import.meta.url).href;
 const WHEEL_URL = new URL("./speckit-1.1.0-py3-none-any.whl", import.meta.url).href;
 const ENGINE_URL = new URL("./spike_engine.py", import.meta.url).href;
-const WHEEL_SHA = "49aa83a0a29228cf58baed403f34a57fb25227e957bd6eba22b89949f754201d";
+const WHEEL_SHA = "c01b6d41f127c5d953419dd6075bcd0a79fa6789168c26df1db0cf7f1dc0d42a";
 
 let pyodide = null;
 
@@ -109,24 +109,9 @@ import json
 import sys
 import numpy as np
 sys.path.insert(0, "/tmp")
+import speckit
 import spike_engine
-
-def try_import_speckit():
-    try:
-        import speckit
-        return json.dumps({"ok": True})
-    except Exception as error:
-        return json.dumps({"ok": False, "error": f"{type(error).__name__}: {error}"})
 `);
-
-  let parsed = JSON.parse(pyodide.runPython("try_import_speckit()"));
-  if (!parsed.ok) {
-    await pyodide.loadPackage(["matplotlib"]);
-    parsed = JSON.parse(pyodide.runPython("try_import_speckit()"));
-  }
-  if (!parsed.ok) {
-    throw new Error(`speckit import failed: ${parsed.error}`);
-  }
 
   const engine = describeEngine();
   post({

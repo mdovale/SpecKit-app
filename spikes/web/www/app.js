@@ -5,6 +5,7 @@ import init, {
   decode_channel_values,
   host_heap_bytes,
   inspect_bytes,
+  is_rfc3339,
   render_pdf,
   render_png,
   render_svg,
@@ -72,9 +73,12 @@ function emptyDraft() {
     sourceFormat: "",
     channel: "",
     timeColumn: "",
+    sampleIntervalS: null,
+    startTime: null,
     inspection: null,
     samples: null,
     sampleRateHz: 20,
+    userRateHz: null,
     rateOrigin: "user",
     unit: "V",
     gain: 1,
@@ -132,9 +136,87 @@ function numberField(id) {
   return text !== "" && Number.isFinite(value) ? value : null;
 }
 
+function parseStartTime(text) {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) {
+    const value = Number(trimmed);
+    if (Number.isFinite(value)) return { kind: "seconds", value };
+  }
+  return { kind: "timestamp", value: trimmed };
+}
+
+function requireStartTime(startTime) {
+  if (startTime == null) return null;
+  if (startTime.kind === "seconds") {
+    if (!Number.isFinite(startTime.value)) {
+      throw new Error("start time seconds must be a finite number");
+    }
+    return startTime;
+  }
+  if (startTime.kind === "timestamp") {
+    if (!is_rfc3339(startTime.value || "")) {
+      throw new Error(
+        "start time must be a finite number of seconds or an RFC 3339 timestamp with Z or a numeric offset"
+      );
+    }
+    return startTime;
+  }
+  throw new Error(
+    "start time must be a finite number of seconds or an RFC 3339 timestamp with Z or a numeric offset"
+  );
+}
+
+function requireTimeFields(fields) {
+  const startTime = requireStartTime(fields.startTime || null);
+  if (fields.timeColumn && startTime) {
+    throw new Error("a time column already gives the start time");
+  }
+  return startTime;
+}
+
+function userRateFromFields(fields) {
+  return Number.isFinite(fields.sampleRateHz) ? fields.sampleRateHz : null;
+}
+
+function showDerivedRate(rateHz, origin) {
+  const el = document.getElementById("derived-rate-label");
+  if (!Number.isFinite(rateHz)) {
+    el.textContent = "none";
+    return;
+  }
+  el.textContent = origin ? `${rateHz} Hz (${origin})` : `${rateHz} Hz`;
+}
+
+function restoreDraftFields() {
+  const draft = state.draft;
+  document.getElementById("sample-rate").value =
+    draft.userRateHz == null ? "" : String(draft.userRateHz);
+  document.getElementById("sample-interval").value =
+    draft.sampleIntervalS == null ? "" : String(draft.sampleIntervalS);
+  document.getElementById("start-time").value = startTimeText(draft.startTime);
+  document.getElementById("unit").value = draft.unit || "";
+  document.getElementById("gain").value = String(draft.gain);
+  document.getElementById("offset").value = String(draft.offset);
+  document.getElementById("start").value = String(draft.start);
+  document.getElementById("stop").value = draft.stop == null ? "" : String(draft.stop);
+  if (draft.inspection) offerInspectionChoices(draft.inspection);
+  document.getElementById("channel").value = draft.channel || "";
+  document.getElementById("time-column").value = draft.timeColumn || "";
+  showDerivedRate(draft.sampleRateHz, draft.rateOrigin);
+}
+
+function startTimeText(startTime) {
+  if (!startTime) return "";
+  if (startTime.kind === "seconds") return String(startTime.value);
+  return startTime.value || "";
+}
+
 function readUiDraftFields() {
   return {
     sampleRateHz: numberField("sample-rate"),
+    sampleIntervalS: numberField("sample-interval"),
+    startTime: parseStartTime(document.getElementById("start-time").value),
     unit: document.getElementById("unit").value.trim(),
     gain: numberField("gain") ?? 1,
     offset: numberField("offset") ?? 0,
@@ -171,13 +253,45 @@ function offerInspectionChoices(inspection) {
   );
 }
 
+function dropUnusedTimeFields(format, fields) {
+  if (format === "wav") {
+    fields.timeColumn = "";
+    fields.sampleIntervalS = null;
+  } else if (format === "npy" || format === "npz") {
+    fields.timeColumn = "";
+  }
+  return fields;
+}
+
 function optionsJson(format, fields) {
   const sampleRate = fields.sampleRateHz;
+  const interval = fields.sampleIntervalS;
+  const useInterval = Number.isFinite(interval);
+  if (useInterval && Number.isFinite(sampleRate)) {
+    throw new Error("supply a sample rate or a sample interval, not both");
+  }
   return JSON.stringify({
-    sample_rate_hz: Number.isFinite(sampleRate) ? sampleRate : null,
+    sample_rate_hz: !useInterval && Number.isFinite(sampleRate) ? sampleRate : null,
+    sample_interval_s: useInterval ? interval : null,
     time_column: fields.timeColumn ? fields.timeColumn : null,
     csv_header: "detect",
   });
+}
+
+function decodeFieldsFromSignal(signal) {
+  return {
+    sampleRateHz: signal.rate_origin === "user" ? signal.sample_rate_hz : null,
+    sampleIntervalS: signal.sample_interval_s,
+    timeColumn: signal.time_column || "",
+  };
+}
+
+function requireMatchingRate(inspection, stored) {
+  if (inspection.sample_rate_hz !== stored) {
+    throw new Error(
+      `inspected sample rate ${inspection.sample_rate_hz} does not match the stored sample rate ${stored}`
+    );
+  }
 }
 
 function requestFromRecord(record) {
@@ -373,7 +487,7 @@ function figureMetadata(record) {
     ["Title", "SpecKit ASD"],
     ["backend", record.backend],
     ["plan_digest", record.plan_digest],
-    ["schema", "speckit-session-spike/0"],
+    ["schema", "speckit-session-spike/1"],
   ];
 }
 
@@ -478,6 +592,9 @@ async function importBytes(bytes, name, format, limit, options = {}) {
     ...options,
   };
   if (!fields.unit) throw new Error("enter the signal unit");
+  dropUnusedTimeFields(format, fields);
+  fields.startTime = requireTimeFields(fields);
+  const userRateHz = userRateFromFields(fields);
   const inspection = JSON.parse(
     inspect_bytes(bytes, format, BigInt(limit), optionsJson(format, fields))
   );
@@ -500,9 +617,12 @@ async function importBytes(bytes, name, format, limit, options = {}) {
     sourceFormat: format,
     channel,
     timeColumn: fields.timeColumn || "",
+    sampleIntervalS: Number.isFinite(fields.sampleIntervalS) ? fields.sampleIntervalS : null,
+    startTime: fields.startTime || null,
     inspection,
     samples,
     sampleRateHz: inspection.sample_rate_hz,
+    userRateHz,
     rateOrigin: inspection.rate_origin,
     unit: fields.unit,
     gain: fields.gain,
@@ -513,7 +633,13 @@ async function importBytes(bytes, name, format, limit, options = {}) {
     uncertainty: fields.uncertainty,
     repairs: [],
   };
-  document.getElementById("sample-rate").value = String(inspection.sample_rate_hz);
+  document.getElementById("sample-rate").value =
+    userRateHz == null ? "" : String(userRateHz);
+  showDerivedRate(inspection.sample_rate_hz, inspection.rate_origin);
+  document.getElementById("sample-interval").value =
+    Number.isFinite(fields.sampleIntervalS) ? String(fields.sampleIntervalS) : "";
+  document.getElementById("start-time").value = startTimeText(fields.startTime);
+  document.getElementById("time-column").value = fields.timeColumn || "";
   document.getElementById("channel").value = channel;
   document.getElementById("unit").value = fields.unit;
   document.getElementById("gain").value = String(fields.gain);
@@ -533,6 +659,8 @@ function freezeRecord(reply, draft) {
     sourceFormat: draft.sourceFormat,
     channel: draft.channel,
     timeColumn: draft.timeColumn,
+    sampleIntervalS: draft.sampleIntervalS,
+    startTime: draft.startTime,
     sampleRateHz: draft.sampleRateHz,
     rateOrigin: draft.rateOrigin,
     unit: draft.unit,
@@ -608,7 +736,7 @@ function currentManifest(record) {
     };
   }
   return {
-    schema: "speckit-session-spike/0",
+    schema: "speckit-session-spike/1",
     session_id: "web-1",
     revision: state.revision,
     sources: [
@@ -632,6 +760,9 @@ function currentManifest(record) {
         n_samples: record.nSamples,
         sample_rate_hz: record.sampleRateHz,
         rate_origin: record.rateOrigin,
+        time_column: record.timeColumn ? record.timeColumn : null,
+        sample_interval_s: record.sampleIntervalS == null ? null : record.sampleIntervalS,
+        start_time: record.startTime == null ? null : record.startTime,
         unit: record.unit,
         gain: record.gain,
         offset: record.offset,
@@ -689,7 +820,7 @@ function saveSessionBytes() {
   return bytes;
 }
 
-async function openSessionBytes(bytes, openOptions = {}) {
+async function openSessionBytes(bytes) {
   const opened = OpenedSession.open(
     bytes,
     BigInt(SESSION_MEMBER_LIMIT),
@@ -717,13 +848,7 @@ async function openSessionBytes(bytes, openOptions = {}) {
       sourceBytes.byteOffset,
       sourceBytes.byteOffset + sourceBytes.byteLength
     );
-    if (signal.rate_origin === "timestamps" && !openOptions.timeColumn) {
-      throw new Error("choose the time column before opening this timestamped session");
-    }
-    const fields = {
-      sampleRateHz: signal.sample_rate_hz,
-      timeColumn: openOptions.timeColumn || "",
-    };
+    const fields = decodeFieldsFromSignal(signal);
     const inspection = JSON.parse(
       inspect_bytes(
         new Uint8Array(sourceCopy),
@@ -735,6 +860,7 @@ async function openSessionBytes(bytes, openOptions = {}) {
     if (inspection.sha256 !== source.sha256) {
       throw new Error("source checksum does not match the manifest");
     }
+    requireMatchingRate(inspection, signal.sample_rate_hz);
     const channel = signal.channel == null ? "" : signal.channel;
     const samples = decode_channel_values(
       new Uint8Array(sourceCopy),
@@ -756,6 +882,8 @@ async function openSessionBytes(bytes, openOptions = {}) {
       sourceFormat: source.format,
       channel,
       timeColumn: fields.timeColumn,
+      sampleIntervalS: signal.sample_interval_s,
+      startTime: signal.start_time,
       sampleRateHz: signal.sample_rate_hz,
       rateOrigin: signal.rate_origin,
       unit: signal.unit,
@@ -783,9 +911,12 @@ async function openSessionBytes(bytes, openOptions = {}) {
       sourceFormat: source.format,
       channel,
       timeColumn: fields.timeColumn,
+      sampleIntervalS: signal.sample_interval_s,
+      startTime: signal.start_time,
       inspection,
       samples,
       sampleRateHz: signal.sample_rate_hz,
+      userRateHz: signal.rate_origin === "user" ? signal.sample_rate_hz : null,
       rateOrigin: inspection.rate_origin,
       unit: signal.unit,
       gain: signal.gain,
@@ -804,7 +935,12 @@ async function openSessionBytes(bytes, openOptions = {}) {
     state.ledger.edit(BigInt(next));
     state.revision = next;
     state.opened.revision = next;
-    document.getElementById("sample-rate").value = String(signal.sample_rate_hz);
+    document.getElementById("sample-rate").value =
+      signal.rate_origin === "user" ? String(signal.sample_rate_hz) : "";
+    showDerivedRate(signal.sample_rate_hz, signal.rate_origin);
+    document.getElementById("sample-interval").value =
+      signal.sample_interval_s == null ? "" : String(signal.sample_interval_s);
+    document.getElementById("start-time").value = startTimeText(signal.start_time);
     document.getElementById("unit").value = signal.unit;
     document.getElementById("gain").value = String(signal.gain);
     document.getElementById("offset").value = String(signal.offset);
@@ -812,7 +948,7 @@ async function openSessionBytes(bytes, openOptions = {}) {
     document.getElementById("stop").value = String(selection.stop);
     offerInspectionChoices(inspection);
     document.getElementById("channel").value = channel;
-    if (fields.timeColumn) document.getElementById("time-column").value = fields.timeColumn;
+    document.getElementById("time-column").value = fields.timeColumn;
     sourceEl.textContent = source.original_name;
     if (names.length) {
       state.resultStatus = "saved";
@@ -837,10 +973,7 @@ async function replayOpened() {
   if (signal.repairs && signal.repairs.length) {
     throw new Error("this prototype cannot replay a repair");
   }
-  const fields = {
-    sampleRateHz: signal.sample_rate_hz,
-    timeColumn: state.opened.display.timeColumn,
-  };
+  const fields = decodeFieldsFromSignal(signal);
   const inspection = JSON.parse(
     inspect_bytes(
       new Uint8Array(state.opened.sourceBytes),
@@ -852,6 +985,12 @@ async function replayOpened() {
   if (inspection.sha256 !== source.sha256) {
     markHistorical();
     throw new Error("source checksum mismatch; cached arrays are historical");
+  }
+  if (inspection.sample_rate_hz !== signal.sample_rate_hz) {
+    markHistorical();
+    throw new Error(
+      `inspected sample rate ${inspection.sample_rate_hz} does not match the stored sample rate ${signal.sample_rate_hz}`
+    );
   }
   const pins = JSON.parse(
     compare_engine_pins(JSON.stringify(analysis.engine), JSON.stringify(state.engine))
@@ -952,31 +1091,45 @@ async function onImport() {
 async function onOpen() {
   const file = document.getElementById("session-file").files[0];
   if (!file) throw new Error("choose a session file");
-  const timeColumn = document.getElementById("time-column").value;
-  await openSessionBytes(new Uint8Array(await file.arrayBuffer()), { timeColumn });
+  await openSessionBytes(new Uint8Array(await file.arrayBuffer()));
 }
 
-function onDraftFieldChange() {
+function applyDraftFieldChange() {
   if (!state.draft.samples || !state.draft.sourceBytes) return;
   const ui = readUiDraftFields();
+  dropUnusedTimeFields(state.draft.sourceFormat, ui);
+  if (state.draft.sourceFormat === "wav") {
+    document.getElementById("time-column").value = "";
+    document.getElementById("sample-interval").value = "";
+  } else if (state.draft.sourceFormat === "npy" || state.draft.sourceFormat === "npz") {
+    document.getElementById("time-column").value = "";
+  }
+  ui.startTime = requireTimeFields(ui);
+  const userRateHz = userRateFromFields(ui);
   const decodeChanged =
-    ui.sampleRateHz !== state.draft.sampleRateHz ||
+    userRateHz !== state.draft.userRateHz ||
+    ui.sampleIntervalS !== state.draft.sampleIntervalS ||
     ui.channel !== state.draft.channel ||
     ui.timeColumn !== state.draft.timeColumn;
   const changed =
     decodeChanged ||
+    JSON.stringify(ui.startTime) !== JSON.stringify(state.draft.startTime) ||
     ui.unit !== state.draft.unit ||
     ui.gain !== state.draft.gain ||
     ui.offset !== state.draft.offset ||
     ui.start !== state.draft.start ||
     (ui.stop != null && ui.stop !== state.draft.stop);
   if (!changed) return;
+  const fields = {
+    sampleRateHz: userRateHz,
+    sampleIntervalS: ui.sampleIntervalS,
+    timeColumn: ui.timeColumn,
+  };
+  if (decodeChanged) {
+    optionsJson(state.draft.sourceFormat, fields);
+  }
   bumpRevision();
   if (decodeChanged) {
-    const fields = {
-      sampleRateHz: ui.sampleRateHz,
-      timeColumn: ui.timeColumn,
-    };
     const inspection = JSON.parse(
       inspect_bytes(
         state.draft.sourceBytes,
@@ -996,25 +1149,41 @@ function onDraftFieldChange() {
     state.draft.inspection = inspection;
     state.draft.samples = samples;
     state.draft.sampleRateHz = inspection.sample_rate_hz;
+    state.draft.userRateHz = userRateHz;
     state.draft.rateOrigin = inspection.rate_origin;
     state.draft.channel = channel;
     state.draft.timeColumn = ui.timeColumn;
+    state.draft.sampleIntervalS = Number.isFinite(ui.sampleIntervalS) ? ui.sampleIntervalS : null;
     if (ui.stop == null || ui.stop > samples.length) {
       state.draft.stop = samples.length;
       document.getElementById("stop").value = String(samples.length);
     }
     offerInspectionChoices(inspection);
     document.getElementById("channel").value = channel;
+    showDerivedRate(inspection.sample_rate_hz, inspection.rate_origin);
   } else {
-    state.draft.sampleRateHz = ui.sampleRateHz;
+    state.draft.userRateHz = userRateHz;
     state.draft.channel = ui.channel;
     state.draft.timeColumn = ui.timeColumn;
+    state.draft.sampleIntervalS = ui.sampleIntervalS;
   }
+  state.draft.startTime = ui.startTime;
   if (ui.unit) state.draft.unit = ui.unit;
   state.draft.gain = ui.gain;
   state.draft.offset = ui.offset;
   state.draft.start = ui.start;
   if (ui.stop != null) state.draft.stop = ui.stop;
+}
+
+function onDraftFieldChange() {
+  try {
+    applyDraftFieldChange();
+    setError("");
+  } catch (err) {
+    restoreDraftFields();
+    setError(String(err.message || err));
+    throw err;
+  }
 }
 
 function bindUi() {
@@ -1055,6 +1224,8 @@ function bindUi() {
   );
   for (const id of [
     "sample-rate",
+    "sample-interval",
+    "start-time",
     "unit",
     "gain",
     "offset",
@@ -1063,7 +1234,13 @@ function bindUi() {
     "channel",
     "time-column",
   ]) {
-    document.getElementById(id).addEventListener("change", onDraftFieldChange);
+    document.getElementById(id).addEventListener("change", () => {
+      try {
+        onDraftFieldChange();
+      } catch (_err) {
+        // The form is restored and the error is already shown.
+      }
+    });
   }
 }
 
@@ -1075,6 +1252,7 @@ const api = {
   bootHost,
   importBytes,
   onImport,
+  onDraftFieldChange,
   computeFull,
   computeSingle,
   saveSessionBytes,

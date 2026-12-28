@@ -17,7 +17,7 @@ SETTINGS = {
     "olap": 0.5,
     "scheduler": "vectorized_ltf",
 }
-WHEEL_SHA256 = "49aa83a0a29228cf58baed403f34a57fb25227e957bd6eba22b89949f754201d"
+WHEEL_SHA256 = "c01b6d41f127c5d953419dd6075bcd0a79fa6789168c26df1db0cf7f1dc0d42a"
 
 
 def main() -> None:

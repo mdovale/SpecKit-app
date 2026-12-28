@@ -32,6 +32,38 @@ async function sha256Hex(buffer) {
     .join("");
 }
 
+function writeWavPcm16(sampleRate, channels) {
+  const n = channels[0].length;
+  const nChannels = channels.length;
+  const dataBytes = n * nChannels * 2;
+  const out = new Uint8Array(44 + dataBytes);
+  const view = new DataView(out.buffer);
+  const writeStr = (offset, text) => {
+    for (let i = 0; i < text.length; i += 1) out[offset + i] = text.charCodeAt(i);
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, nChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * nChannels * 2, true);
+  view.setUint16(32, nChannels * 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, dataBytes, true);
+  let offset = 44;
+  for (let i = 0; i < n; i += 1) {
+    for (let c = 0; c < nChannels; c += 1) {
+      view.setInt16(offset, channels[c][i], true);
+      offset += 2;
+    }
+  }
+  return out;
+}
+
 function writeNpyF64(values) {
   const dict = `{'descr': '<f8', 'fortran_order': False, 'shape': (${values.length},), }`;
   const prefix = 10;
@@ -237,6 +269,8 @@ async function runCase(report, name, fn) {
 function fixtureOptions() {
   return {
     sampleRateHz: 20,
+    sampleIntervalS: null,
+    startTime: null,
     unit: "V",
     channel: "",
     timeColumn: "",
@@ -594,6 +628,8 @@ export async function runCheck() {
     const second = writeNpyF64(seededRandom(128, 7));
     await page.importBytes(second, "second.npy", "npy", page.PROPOSED_LIMIT, {
       sampleRateHz: 20,
+      sampleIntervalS: null,
+      startTime: null,
       stop: 128,
     });
     let error = null;
@@ -640,6 +676,8 @@ export async function runCheck() {
     const csv = new TextEncoder().encode(rows.join("\n") + "\n");
     const inspection = await page.importBytes(csv, "table.csv", "csv", page.PROPOSED_LIMIT, {
       sampleRateHz: null,
+      sampleIntervalS: null,
+      startTime: null,
       timeColumn: "t",
       channel: "x",
       unit: "V",
@@ -647,7 +685,8 @@ export async function runCheck() {
     });
     const computedCsv = await page.computeFull();
     const saved = page.saveSessionBytes();
-    const opened = await page.openSessionBytes(saved, { timeColumn: "t" });
+    document.getElementById("time-column").value = "";
+    const opened = await page.openSessionBytes(saved);
     const replay = await page.replayOpened();
     const parity = parityAgainst(replay.arrays, computedCsv.result.arrays);
     return {
@@ -655,11 +694,445 @@ export async function runCheck() {
         inspection.rate_origin === "timestamps" &&
         opened.manifest.signals[0].channel === "x" &&
         opened.manifest.signals[0].rate_origin === "timestamps" &&
+        opened.manifest.signals[0].time_column === "t" &&
         parity.pass,
       rate_origin: inspection.rate_origin,
       channel: opened.manifest.signals[0].channel,
       saved_rate_origin: opened.manifest.signals[0].rate_origin,
+      time_column: opened.manifest.signals[0].time_column,
       parity,
+    };
+  });
+
+  await runCase(report, "csv_reopen_stored_time_column", async () => {
+    const rows = ["t,x"];
+    const values = seededRandom(8000, 13);
+    for (let i = 0; i < values.length; i += 1) {
+      rows.push(`${(i / 20).toFixed(2)},${values[i]}`);
+    }
+    const csv = new TextEncoder().encode(rows.join("\n") + "\n");
+    await page.importBytes(csv, "stored-time.csv", "csv", page.PROPOSED_LIMIT, {
+      sampleRateHz: null,
+      sampleIntervalS: null,
+      startTime: null,
+      timeColumn: "t",
+      channel: "x",
+      unit: "V",
+      stop: 8000,
+    });
+    await page.computeFull();
+    const saved = page.saveSessionBytes();
+    document.getElementById("time-column").value = "";
+    const opened = await page.openSessionBytes(saved);
+    const restored = document.getElementById("time-column").value;
+    return {
+      pass:
+        opened.manifest.schema === "speckit-session-spike/1" &&
+        opened.manifest.signals[0].time_column === "t" &&
+        opened.manifest.signals[0].rate_origin === "timestamps" &&
+        restored === "t",
+      schema: opened.manifest.schema,
+      time_column: opened.manifest.signals[0].time_column,
+      restored_time_column: restored,
+    };
+  });
+
+  await runCase(report, "npy_interval_start_reopen", async () => {
+    const bytes = writeNpyF64(seededRandom(8000, 17));
+    document.getElementById("sample-rate").value = "";
+    document.getElementById("sample-interval").value = "0.05";
+    document.getElementById("start-time").value = "1.25";
+    const inspection = await page.importBytes(bytes, "interval.npy", "npy", page.PROPOSED_LIMIT, {
+      sampleRateHz: null,
+      sampleIntervalS: 0.05,
+      startTime: { kind: "seconds", value: 1.25 },
+      timeColumn: "",
+      channel: "",
+      unit: "V",
+      stop: 8000,
+    });
+    await page.computeFull();
+    const saved = page.saveSessionBytes();
+    const opened = await page.openSessionBytes(saved);
+    const signal = opened.manifest.signals[0];
+    return {
+      pass:
+        inspection.rate_origin === "interval" &&
+        inspection.sample_rate_hz === 1 / 0.05 &&
+        signal.rate_origin === "interval" &&
+        signal.sample_interval_s === 0.05 &&
+        signal.sample_rate_hz === 1 / 0.05 &&
+        signal.start_time &&
+        signal.start_time.kind === "seconds" &&
+        signal.start_time.value === 1.25 &&
+        document.getElementById("sample-interval").value === "0.05" &&
+        document.getElementById("start-time").value === "1.25",
+      rate_origin: signal.rate_origin,
+      sample_interval_s: signal.sample_interval_s,
+      sample_rate_hz: signal.sample_rate_hz,
+      start_time: signal.start_time,
+      restored_interval: document.getElementById("sample-interval").value,
+      restored_start: document.getElementById("start-time").value,
+    };
+  });
+
+  await runCase(report, "csv_channel_change_keeps_timestamps", async () => {
+    const rows = ["t,x,y"];
+    const values = seededRandom(8000, 31);
+    for (let i = 0; i < values.length; i += 1) {
+      rows.push(`${(i / 20).toFixed(2)},${values[i]},${values[i] * 0.5}`);
+    }
+    const csv = new TextEncoder().encode(rows.join("\n") + "\n");
+    document.getElementById("sample-rate").value = "";
+    document.getElementById("sample-interval").value = "";
+    await page.importBytes(csv, "channels.csv", "csv", page.PROPOSED_LIMIT, {
+      sampleRateHz: null,
+      sampleIntervalS: null,
+      startTime: null,
+      timeColumn: "t",
+      channel: "x",
+      unit: "V",
+      stop: 8000,
+    });
+    await page.computeFull();
+    document.getElementById("channel").value = "y";
+    document.getElementById("channel").dispatchEvent(new Event("change"));
+    const origin = page.state.draft.rateOrigin;
+    const timeColumn = page.state.draft.timeColumn;
+    const status = page.state.resultStatus;
+    let replayError = null;
+    try {
+      await page.replayOpened();
+    } catch (err) {
+      replayError = String(err.message || err);
+    }
+    let saveError = null;
+    try {
+      page.saveSessionBytes();
+    } catch (err) {
+      saveError = String(err.message || err);
+    }
+    return {
+      pass:
+        origin === "timestamps" &&
+        timeColumn === "t" &&
+        page.state.draft.channel === "y" &&
+        status === "previous" &&
+        Boolean(saveError) &&
+        document.getElementById("sample-rate").value === "",
+      rate_origin: origin,
+      time_column: timeColumn,
+      channel: page.state.draft.channel,
+      result_status: status,
+      save_error: saveError,
+      replay_error: replayError,
+      shown_rate: document.getElementById("sample-rate").value,
+    };
+  });
+
+  await runCase(report, "csv_interval_after_timestamps", async () => {
+    const rows = ["t,x"];
+    const values = seededRandom(8000, 37);
+    for (let i = 0; i < values.length; i += 1) {
+      rows.push(`${(i / 20).toFixed(2)},${values[i]}`);
+    }
+    const csv = new TextEncoder().encode(rows.join("\n") + "\n");
+    document.getElementById("sample-rate").value = "";
+    await page.importBytes(csv, "interval-after.csv", "csv", page.PROPOSED_LIMIT, {
+      sampleRateHz: null,
+      sampleIntervalS: null,
+      startTime: null,
+      timeColumn: "t",
+      channel: "x",
+      unit: "V",
+      stop: 8000,
+    });
+    document.getElementById("sample-interval").value = "0.05";
+    let error = null;
+    try {
+      document.getElementById("sample-interval").dispatchEvent(new Event("change"));
+    } catch (err) {
+      error = String(err.message || err);
+    }
+    return {
+      pass:
+        !error &&
+        page.state.draft.rateOrigin === "interval" &&
+        page.state.draft.sampleIntervalS === 0.05 &&
+        page.state.draft.timeColumn === "t" &&
+        document.getElementById("sample-rate").value === "",
+      error,
+      rate_origin: page.state.draft.rateOrigin,
+      sample_interval_s: page.state.draft.sampleIntervalS,
+      shown_rate: document.getElementById("sample-rate").value,
+    };
+  });
+
+  await runCase(report, "wav_edit_keeps_file_origin", async () => {
+    const left = new Int16Array(8000);
+    const right = new Int16Array(8000);
+    for (let i = 0; i < 8000; i += 1) {
+      left[i] = (i % 200) - 100;
+      right[i] = 50 - (i % 100);
+    }
+    const wav = writeWavPcm16(8000, [left, right]);
+    document.getElementById("sample-rate").value = "";
+    const inspection = await page.importBytes(wav, "stereo.wav", "wav", page.PROPOSED_LIMIT, {
+      sampleRateHz: null,
+      sampleIntervalS: null,
+      startTime: null,
+      timeColumn: "",
+      channel: "0",
+      unit: "V",
+      stop: 8000,
+    });
+    document.getElementById("channel").value = "1";
+    document.getElementById("channel").dispatchEvent(new Event("change"));
+    return {
+      pass:
+        inspection.rate_origin === "file" &&
+        page.state.draft.rateOrigin === "file" &&
+        page.state.draft.channel === "1" &&
+        page.state.draft.sampleRateHz === 8000 &&
+        document.getElementById("sample-rate").value === "",
+      import_origin: inspection.rate_origin,
+      rate_origin: page.state.draft.rateOrigin,
+      channel: page.state.draft.channel,
+      shown_rate: document.getElementById("sample-rate").value,
+    };
+  });
+
+  await runCase(report, "wav_import_drops_leftover_interval_and_time_column", async () => {
+    const rows = ["t,x"];
+    const values = seededRandom(8000, 47);
+    for (let i = 0; i < values.length; i += 1) {
+      rows.push(`${(i / 20).toFixed(2)},${values[i]}`);
+    }
+    const csv = new TextEncoder().encode(rows.join("\n") + "\n");
+    await page.importBytes(csv, "leftover.csv", "csv", page.PROPOSED_LIMIT, {
+      sampleRateHz: null,
+      sampleIntervalS: null,
+      startTime: null,
+      timeColumn: "t",
+      channel: "x",
+      unit: "V",
+      stop: 8000,
+    });
+    document.getElementById("sample-interval").value = "0.001";
+    document.getElementById("start-time").value = "0.5";
+    const left = new Int16Array(8000);
+    for (let i = 0; i < 8000; i += 1) left[i] = (i % 200) - 100;
+    const wav = writeWavPcm16(8000, [left]);
+    const inspection = await page.importBytes(wav, "leftover.wav", "wav", page.PROPOSED_LIMIT, {
+      unit: "V",
+      channel: "",
+      stop: 8000,
+    });
+    await page.computeFull();
+    const saved = page.saveSessionBytes();
+    const opened = await page.openSessionBytes(saved);
+    const signal = opened.manifest.signals[0];
+    return {
+      pass:
+        inspection.rate_origin === "file" &&
+        page.state.draft.timeColumn === "" &&
+        page.state.draft.sampleIntervalS == null &&
+        document.getElementById("time-column").value === "" &&
+        document.getElementById("sample-interval").value === "" &&
+        signal.rate_origin === "file" &&
+        signal.time_column == null &&
+        signal.sample_interval_s == null &&
+        signal.start_time != null &&
+        signal.start_time.kind === "seconds" &&
+        signal.start_time.value === 0.5,
+      rate_origin: inspection.rate_origin,
+      draft_time_column: page.state.draft.timeColumn,
+      draft_interval: page.state.draft.sampleIntervalS,
+      shown_time_column: document.getElementById("time-column").value,
+      shown_interval: document.getElementById("sample-interval").value,
+      saved_time_column: signal.time_column,
+      saved_interval: signal.sample_interval_s,
+      saved_start: signal.start_time,
+    };
+  });
+
+  await runCase(report, "npy_import_drops_leftover_time_column", async () => {
+    const rows = ["t,x"];
+    const values = seededRandom(8000, 53);
+    for (let i = 0; i < values.length; i += 1) {
+      rows.push(`${(i / 20).toFixed(2)},${values[i]}`);
+    }
+    const csv = new TextEncoder().encode(rows.join("\n") + "\n");
+    await page.importBytes(csv, "npy-leftover.csv", "csv", page.PROPOSED_LIMIT, {
+      sampleRateHz: null,
+      sampleIntervalS: null,
+      startTime: null,
+      timeColumn: "t",
+      channel: "x",
+      unit: "V",
+      stop: 8000,
+    });
+    const inspection = await page.importBytes(
+      fixture,
+      "fixture.npy",
+      "npy",
+      page.PROPOSED_LIMIT,
+      { sampleRateHz: 20, unit: "V", channel: "", stop: 8000 }
+    );
+    await page.computeFull();
+    const saved = page.saveSessionBytes();
+    const opened = await page.openSessionBytes(saved);
+    const signal = opened.manifest.signals[0];
+    return {
+      pass:
+        inspection.format === "npy" &&
+        page.state.draft.timeColumn === "" &&
+        document.getElementById("time-column").value === "" &&
+        signal.time_column == null &&
+        signal.rate_origin === "user",
+      format: inspection.format,
+      draft_time_column: page.state.draft.timeColumn,
+      shown_time_column: document.getElementById("time-column").value,
+      saved_time_column: signal.time_column,
+      rate_origin: signal.rate_origin,
+    };
+  });
+
+  await runCase(report, "opened_csv_channel_change_keeps_timestamps", async () => {
+    const rows = ["t,x,y"];
+    const values = seededRandom(8000, 41);
+    for (let i = 0; i < values.length; i += 1) {
+      rows.push(`${(i / 20).toFixed(2)},${values[i]},${values[i] * 0.25}`);
+    }
+    const csv = new TextEncoder().encode(rows.join("\n") + "\n");
+    await page.importBytes(csv, "opened-channels.csv", "csv", page.PROPOSED_LIMIT, {
+      sampleRateHz: null,
+      sampleIntervalS: null,
+      startTime: null,
+      timeColumn: "t",
+      channel: "x",
+      unit: "V",
+      stop: 8000,
+    });
+    await page.computeFull();
+    const saved = page.saveSessionBytes();
+    await page.openSessionBytes(saved);
+    document.getElementById("channel").value = "y";
+    document.getElementById("channel").dispatchEvent(new Event("change"));
+    let replayError = null;
+    try {
+      await page.replayOpened();
+    } catch (err) {
+      replayError = String(err.message || err);
+    }
+    return {
+      pass:
+        page.state.draft.rateOrigin === "timestamps" &&
+        page.state.draft.timeColumn === "t" &&
+        page.state.draft.channel === "y" &&
+        Boolean(replayError) &&
+        replayError.includes("open the session again") &&
+        document.getElementById("sample-rate").value === "",
+      rate_origin: page.state.draft.rateOrigin,
+      time_column: page.state.draft.timeColumn,
+      channel: page.state.draft.channel,
+      replay_error: replayError,
+      shown_rate: document.getElementById("sample-rate").value,
+    };
+  });
+
+  await runCase(report, "malformed_start_time_refused_at_import", async () => {
+    const bytes = writeNpyF64(seededRandom(128, 43));
+    document.getElementById("sample-rate").value = "20";
+    document.getElementById("start-time").value = "2026-12-27T17:57:00";
+    let error = null;
+    try {
+      await page.importBytes(bytes, "bad-start.npy", "npy", page.PROPOSED_LIMIT, {
+        sampleRateHz: 20,
+        sampleIntervalS: null,
+        startTime: { kind: "timestamp", value: "2026-12-27T17:57:00" },
+        timeColumn: "",
+        channel: "",
+        unit: "V",
+        stop: 128,
+      });
+    } catch (err) {
+      error = String(err.message || err);
+    }
+    return {
+      pass: Boolean(error) && /RFC 3339|start time/i.test(error),
+      error,
+    };
+  });
+
+  await runCase(report, "invalid_start_edit_keeps_result", async () => {
+    await page.importBytes(fixture, "fixture.npy", "npy", page.PROPOSED_LIMIT, fixtureOptions());
+    await page.computeFull();
+    const beforeDraft = {
+      startTime: page.state.draft.startTime,
+      unit: page.state.draft.unit,
+      revision: page.state.revision,
+    };
+    const accepted = page.state.accepted;
+    document.getElementById("start-time").value = "not-a-time";
+    let error = null;
+    try {
+      page.onDraftFieldChange();
+    } catch (err) {
+      error = String(err.message || err);
+    }
+    return {
+      pass:
+        Boolean(error) &&
+        /RFC 3339|start time/i.test(error) &&
+        page.state.draft.startTime === beforeDraft.startTime &&
+        page.state.draft.unit === beforeDraft.unit &&
+        page.state.revision === beforeDraft.revision &&
+        page.state.accepted === accepted &&
+        page.state.resultStatus === "current",
+      error,
+      draft_start: page.state.draft.startTime,
+      result_status: page.state.resultStatus,
+      revision: page.state.revision,
+    };
+  });
+
+  await runCase(report, "time_column_and_start_refused_on_edit", async () => {
+    const rows = ["t,x"];
+    const values = seededRandom(8000, 47);
+    for (let i = 0; i < values.length; i += 1) {
+      rows.push(`${(i / 20).toFixed(2)},${values[i]}`);
+    }
+    const csv = new TextEncoder().encode(rows.join("\n") + "\n");
+    await page.importBytes(csv, "edit-start.csv", "csv", page.PROPOSED_LIMIT, {
+      sampleRateHz: null,
+      sampleIntervalS: null,
+      startTime: null,
+      timeColumn: "t",
+      channel: "x",
+      unit: "V",
+      stop: 8000,
+    });
+    await page.computeFull();
+    const accepted = page.state.accepted;
+    const beforeStart = page.state.draft.startTime;
+    document.getElementById("start-time").value = "1.25";
+    let error = null;
+    try {
+      page.onDraftFieldChange();
+    } catch (err) {
+      error = String(err.message || err);
+    }
+    return {
+      pass:
+        Boolean(error) &&
+        /time column/i.test(error) &&
+        page.state.draft.startTime === beforeStart &&
+        page.state.accepted === accepted &&
+        page.state.resultStatus === "current",
+      error,
+      draft_start: page.state.draft.startTime,
+      result_status: page.state.resultStatus,
     };
   });
 
@@ -752,6 +1225,8 @@ export async function runCheck() {
     const long = writeNpyF64(seededRandom(1000000, 29));
     await page.importBytes(long, "long.npy", "npy", page.PROPOSED_LIMIT, {
       sampleRateHz: 20,
+      sampleIntervalS: null,
+      startTime: null,
       stop: 1000000,
     });
     const old = page
@@ -782,6 +1257,8 @@ export async function runCheck() {
     };
     document.getElementById("time-column").value = "";
     document.getElementById("channel").value = "";
+    document.getElementById("sample-interval").value = "";
+    document.getElementById("start-time").value = "";
     choose(8000, "short.npy");
     rate.value = "20";
     document.getElementById("unit").value = "V";
@@ -820,6 +1297,8 @@ export async function runCheck() {
     const longNpy = writeNpyF64(seededRandom(4000000, 3));
     await page.importBytes(longNpy, "long.npy", "npy", page.PROPOSED_LIMIT, {
       sampleRateHz: 20,
+      sampleIntervalS: null,
+      startTime: null,
       stop: 4000000,
     });
     const pending = page.engineCall("full", "compute", {}, 300000, page.DEST, page.state.draft);
@@ -846,6 +1325,8 @@ export async function runCheck() {
     const longNpy = writeNpyF64(seededRandom(4000000, 5));
     await page.importBytes(longNpy, "long2.npy", "npy", page.PROPOSED_LIMIT, {
       sampleRateHz: 20,
+      sampleIntervalS: null,
+      startTime: null,
       stop: 4000000,
     });
     const pending = page.engineCall("full", "compute", {}, 300000, page.DEST, page.state.draft);
@@ -980,6 +1461,8 @@ export async function runCheck() {
       let t0 = performance.now();
       await page.importBytes(bytes, "large.npy", "npy", page.PROPOSED_LIMIT, {
         sampleRateHz: 20,
+        sampleIntervalS: null,
+        startTime: null,
         stop: n,
       });
       steps.import_ms = performance.now() - t0;

@@ -79,8 +79,20 @@ under the same limit. A session with a recorded repair is refused.
 
 A second import must refuse Save until a new full result is accepted. A CSV
 with a time column and a named channel is saved, reopened and replayed. The
-saved unit and rate come from the accepted result, even if the form fields
-change afterwards.
+opened session already stores the time column, so the page does not ask for
+it again. An `.npy` record with a sample interval and a start time is saved
+and reopened with both values preserved. The saved unit and rate come from
+the accepted result, even if the form fields change afterwards.
+
+The sample-rate field holds only a rate the user typed. A rate derived from
+timestamps, a WAV header, or a sample interval is shown beside the field and
+is not written back as a user rate. Changing the channel after a timestamped
+CSV import keeps `rate_origin` `timestamps`. A malformed calendar start time
+is refused at import and on edit. A time column and a start time cannot both
+be set. An invalid edit leaves the draft and the accepted result unchanged.
+A WAV import drops a leftover sample interval and time column, keeps a start
+time, and can then be saved and reopened. An `.npy` import after a CSV with a
+time column drops that leftover column.
 
 PNG comparison requires identical dimensions and identical inflated pixels.
 The report still says whether the file bytes match. SVG and PDF must be
@@ -101,6 +113,4 @@ file clears the old selection, and a blank sample rate is refused.
   build of Chrome were not.
 - The largest accepted record needs about 1.28 GB in the Python heap and about
   0.34 GB in the Rust heap. The limit of 8,388,608 values is still a proposal.
-- The session format does not store the name of the time column. The page asks
-  for it again before it opens a session with timestamps.
 - Linked sources and recorded repairs are refused.
