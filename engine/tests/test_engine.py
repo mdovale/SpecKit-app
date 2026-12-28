@@ -181,6 +181,30 @@ def test_backend_label_matches_speckit():
         assert steps_header["steps"] == []
 
 
+def test_use_numpy_switches_only_this_process():
+    code = """
+import json, sys
+import speckit_engine
+ask = lambda op: speckit_engine.handle(
+    {"schema": "speckit-request/1", "id": 0, "op": op}, None, "0" * 64
+)[0]
+print(json.dumps([ask("use_numpy"), ask("describe"), ask("warm_up_steps")]))
+"""
+    ran = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=Path(speckit_engine.__file__).parent,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    switched, described, steps = json.loads(ran.stdout)
+    assert switched["ok"] is True
+    assert switched["engine"] == described["engine"]
+    assert described["engine"]["backend"] == "numpy_fallback"
+    assert described["engine"]["fallback_reason"]
+    assert steps["steps"] == []
+
+
 def test_warm_up_leaves_later_calculation_fast(tmp_path):
     env = os.environ.copy()
     env["NUMBA_CACHE_DIR"] = str(tmp_path / "cache")

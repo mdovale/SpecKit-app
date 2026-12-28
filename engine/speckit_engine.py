@@ -130,8 +130,10 @@ def handle(request: dict, samples, wheel_sha256: str) -> tuple[dict, dict]:
         if request.get("schema") != SCHEMA:
             raise ValueError(f"unsupported schema {request.get('schema')!r}")
         operation = request["op"]
+        if operation == "use_numpy":
+            _use_numpy()
         header["engine"] = describe(wheel_sha256)
-        if operation == "describe":
+        if operation in ("describe", "use_numpy"):
             pass
         elif operation == "warm_up_steps":
             header["steps"] = warm_up_steps()
@@ -235,6 +237,17 @@ def warm_up(step: str) -> None:
     if window == "kaiser":
         settings["psll"] = 200
     SpectrumAnalyzer(samples, fs=20.0, **settings).compute()
+
+
+def _use_numpy() -> None:
+    """Switch this process to the NumPy fallback until it ends.
+
+    A person chooses this after a kernel fails to compile.
+    ``speckit.numba_status()`` then gives the reason.
+    """
+    import speckit.core
+
+    speckit.core._NUMBA_ENABLED = False
 
 
 def serve(source, sink, wheel_sha256: str) -> None:
