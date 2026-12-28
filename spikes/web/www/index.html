@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SpecKit Web host prototype</title>
+    <style>
+      body { font-family: sans-serif; margin: 1.5rem; max-width: 72rem; background: #fff; color: #111; }
+      label { display: block; margin: 0.4rem 0; }
+      button { margin: 0.2rem 0.4rem 0.2rem 0; }
+      #figure { max-width: 100%; border: 1px solid #ccc; background: #fff; }
+      table { border-collapse: collapse; font-size: 0.85rem; }
+      th, td { border: 1px solid #ccc; padding: 0.2rem 0.4rem; text-align: right; background: #fff; color: #111; }
+      th { text-align: left; }
+      #error { color: #8a1c1c; white-space: pre-wrap; }
+      #status { white-space: pre-wrap; }
+      input, button, select { color: #111; background: #fff; }
+    </style>
+  </head>
+  <body>
+    <h1>SpecKit Web host prototype</h1>
+    <p>
+      This page is a prototype, not a product. The Rust host and renderer run
+      as WebAssembly on the page. SpecKit runs in a disposable Pyodide Worker
+      and uses the NumPy fallback.
+    </p>
+    <p>
+      The proposed Web limit is 8,388,608 decoded float64 values, counting
+      timestamp columns. A file over that limit is refused. The current
+      session stays as it is.
+    </p>
+
+    <label>Record file <input id="record-file" type="file" /></label>
+    <label>Session file <input id="session-file" type="file" accept=".speckitsession" /></label>
+    <label>Sample rate (Hz) <input id="sample-rate" type="number" value="" step="any" /></label>
+    <label>Unit <input id="unit" type="text" value="" /></label>
+    <label>Gain <input id="gain" type="number" value="1" step="any" /></label>
+    <label>Offset <input id="offset" type="number" value="0" step="any" /></label>
+    <label>Selection start <input id="start" type="number" value="0" step="1" /></label>
+    <label>Selection stop <input id="stop" type="number" value="" step="1" /></label>
+    <label>Time column <select id="time-column"><option value="">none</option></select></label>
+    <label>Channel <select id="channel"><option value="">1-D file</option></select></label>
+
+    <p>
+      <button id="import-btn" type="button">Import</button>
+      <button id="compute-btn" type="button">Compute</button>
+      <button id="single-btn" type="button">Single bin</button>
+      <button id="cancel-btn" type="button">Cancel</button>
+      <button id="save-btn" type="button">Save session</button>
+      <button id="open-btn" type="button">Open session</button>
+      <button id="replay-btn" type="button">Replay</button>
+      <button id="check-btn" type="button">Run scripted check</button>
+    </p>
+
+    <p id="status">Starting the host.</p>
+    <p id="error" role="alert"></p>
+    <p>Backend: <strong id="backend-label">none</strong></p>
+    <p>Units: signal <span id="unit-label">none</span>, ASD <span id="asd-unit-label">none</span></p>
+    <p>Plan digest: <span id="digest-label">none</span></p>
+    <p>Source: <span id="source-label">none</span></p>
+    <p id="historical-label"></p>
+
+    <img id="figure" alt="Exported ASD figure" />
+
+    <h2>Result arrays</h2>
+    <table id="array-table">
+      <caption>Unrounded float64 values from SpecKit</caption>
+      <thead>
+        <tr>
+          <th>bin</th>
+          <th>f (Hz)</th>
+          <th>asd</th>
+          <th>asd_dev</th>
+          <th>asd_emp_dev</th>
+          <th>band_lower</th>
+          <th>band_upper</th>
+          <th>nu</th>
+          <th>K</th>
+        </tr>
+      </thead>
+      <tbody id="array-body"></tbody>
+    </table>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

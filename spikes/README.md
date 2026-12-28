@@ -13,6 +13,7 @@ versions do not promise to read.
 | `engine/` | Can one Python adapter serve SpecKit's arrays to every platform and name the backend that ran? |
 | `python/` | Can Python replay a session, and can a standalone script reproduce its arrays and figure? |
 | `windows/` | Can Windows run SpecKit from one folder without an installed Python? |
+| `web/` | Can a page run the Rust host as WebAssembly and SpecKit in a Worker, and exchange sessions with Python? |
 
 The [SpecKit Python library](https://github.com/mdovale/SpecKit) computes
 every spectral array, the uncertainty and the plan digest. The Rust code
