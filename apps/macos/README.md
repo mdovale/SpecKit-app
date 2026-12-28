@@ -135,7 +135,7 @@ and Xcode 27.3, with the Debug app unless a line says otherwise.
 | `codesign --verify --strict --deep` | valid for Debug and Release |
 | Debug app size | 487 MB |
 | Release app size | 452 MB |
-| Debug tests, signed with a Developer ID and ad hoc | 33 tests passed each time |
+| Debug tests, signed with a Developer ID and ad hoc | 33 tests passed each time; 38 pass now with a Developer ID |
 | Hardened-runtime engine with ad hoc signing | did not load: dyld refused `libpython3.14.dylib` because the process and the library have different Team IDs |
 
 The format-check records contain one NaN, so those checks record
@@ -153,10 +153,31 @@ Release tests need `get-task-allow` so the test runner can attach. That
 flag is injected only for the test run. The Release product built after
 the tests does not include it.
 
+## Checked in the running window
+
+These steps ran against the open Debug app through the accessibility
+interface, without a screenshot.
+
+| Step | Result |
+|---|---|
+| Open a `.npy` and a `.wav` record from Finder | the import form opened, and each control had its own name |
+| Type the unit and a gain that is not a number | "Gain must be a number." appeared and Confirm was disabled |
+| Correct the gain and click Confirm | 180 bins in m/√Hz with the typed gain |
+| Open a session saved by the Web app | the plan digest matched, and the banner reported the change from NumPy to Numba |
+| Open the Values table | columns carry the unit |
+| Press Command-S | the save panel opened |
+
 ## What is not tested
 
-- A live screenshot of the running window. Screen Recording permission
-  was not granted, so the views were rendered to images from a Debug test.
+- A screenshot of the running window. Screen Recording permission was not
+  granted, so the views were rendered to images from a Debug test.
+- Pressing Return to confirm the import. It did nothing while the app was
+  in the background; clicking Confirm worked. **[verify]**
+- Text that an assistive tool writes into a field without key presses. In
+  one trial the form showed the text but the import did not use it.
+  **[verify]**
+- Saving through the panel, choosing linked or embedded, and dropping a
+  file on the window.
 - VoiceOver with a person listening, Reduce Motion, and increased
   contrast, beyond the system controls and accessibility labels.
 - Notarization, Gatekeeper on a downloaded copy, and a Mac without
