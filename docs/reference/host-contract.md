@@ -154,6 +154,9 @@ engine, with `id` 0:
 - `warm_up_steps` returns `steps`, a list of `{"id", "title"}`. It is empty
   without Numba.
 - `warm_up` takes `step` and compiles that kernel group.
+- `use_numpy` switches that engine process to the NumPy fallback until it
+  ends and returns `engine`, as `describe` does. A front end sends it only
+  after a person accepts the fallback, for example when a step fails.
 
 The host accepts a reply only for the newest request at the current
 revision. A stale, cancelled or superseded reply returns
@@ -174,7 +177,8 @@ the engine process or Worker, start another one and send
 ```json
 {"revision": 3, "session_id": "...", "title": "record.npy", "dirty": true,
  "draft": null,
- "signal": {"source_name": "record.npy", "format": "npy", "sha256": "...",
+ "signal": {"source_name": "record.npy", "path_hint": null, "format": "npy",
+   "sha256": "...",
    "channel": null, "n_samples": 8000, "sample_rate_hz": 20.0,
    "rate_origin": "user", "time_column": null, "sample_interval_s": null,
    "start_time": null, "unit": "V", "gain": 1.0, "offset": 0.0,
@@ -187,6 +191,10 @@ the engine process or Worker, start another one and send
  "limits": {"max_decoded_values": null},
  "python": "compute_spectrum(...)"}
 ```
+
+`signal.path_hint` is the stored path of a linked source, or null. An app
+that can read that path passes the file to `provide_source`. Otherwise it
+asks for the file.
 
 `draft` holds the draft fields, `channels`, `needs`, `findings`,
 `decoded_values` and `can_confirm`.

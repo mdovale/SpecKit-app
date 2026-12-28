@@ -2304,6 +2304,10 @@ fn draft_value(draft: &Draft) -> Value {
 fn signal_value(open: &OpenSignal) -> Value {
     json!({
         "source_name": open.source.original_name,
+        "path_hint": match &open.source.storage {
+            Storage::Linked { path_hint } => Some(path_hint),
+            Storage::Embedded { .. } => None,
+        },
         "format": format_name(open.source.format),
         "sha256": open.source.sha256,
         "channel": open.signal.channel,

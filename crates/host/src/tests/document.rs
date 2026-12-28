@@ -629,6 +629,9 @@ fn save_open_round_trips_and_replay_failures() {
         &linked,
     );
     assert_eq!(opened_linked["state"]["replay"]["status"], "needs_source");
+    assert_eq!(opened_linked["state"]["signal"]["path_hint"], "record.npy");
+    let saved = expect_ok(&mut linked_doc, json!({"op": "state"}), &[]);
+    assert_eq!(saved["state"]["signal"]["path_hint"], "record.npy");
     let mut changed = bytes.clone();
     let last = changed.len() - 1;
     changed[last] ^= 0x01;
