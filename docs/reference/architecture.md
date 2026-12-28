@@ -1,7 +1,10 @@
-# Planned architecture
+# Architecture
 
-This is the design for version 1, not a description of a working build.
-Linux, CUDA, a Rust port of the kernels, live acquisition, plugins, and
+This is the design for version 1. The one-signal workflow is built on
+macOS, Windows, and the Web: import, amplitude spectral density with its
+uncertainty, save, replay, and export. Live selection, several channels,
+and the figure editor are planned, not built. The
+[host contract](host-contract.md) describes the built part. Linux, CUDA, a Rust port of the kernels, live acquisition, plugins, and
 in-app scripting are outside its scope.
 
 The store names are SpecKit for macOS and SpecKit for Windows. The
@@ -21,7 +24,7 @@ Desktop engines use Numba by default. If Numba cannot load,
 the engine reports the reason and uses SpecKit's NumPy fallback. Kernel
 errors stay visible. The Web engine requires that same fallback.
 
-The SpecKit source used by the prototypes now lets `import speckit` work
+The SpecKit source used by the apps lets `import speckit` work
 without Matplotlib. `speckit.numba_status()` returns whether Numba runs
 and, if it does not, the reason. With Matplotlib installed, import
 behavior is unchanged. SpecKit still lists Matplotlib as a required
@@ -53,7 +56,7 @@ each result that used **NumPy fallback** or **Serial Numba**.
 
 On desktop, Numba compiles at first launch as a visible foreground step.
 The step names what is happening and shows elapsed time. It does not run
-in the background. That visible step is planned, not built. The compiled
+in the background. The compiled
 cache is written before the first analysis. If compilation fails, the app
 shows the reason and offers the NumPy fallback. Numba keys its cache on
 the kernel source, the Numba version, the Python version, and the CPU, so
@@ -72,20 +75,16 @@ hosts can carry the work until then. Results from a development host are
 not clean-machine evidence.
 
 The Mac App Store requires the App Sandbox. A direct download does not.
-How a sandboxed Mac engine receives sample data is still open. In a
-sandbox trial the engine started and ran Numba, and shared memory worked.
-The engine could not open a file path given by the app. The options are
-that the host decodes the file and passes samples in shared memory, that
-the host passes an already open file descriptor, or that the app passes a
-security-scoped bookmark. None of those options is chosen.
+A sandboxed engine cannot open a file path given by the app. The host
+therefore decodes the file and passes the samples in shared memory.
 
 Notarization waits until there is a real app to share.
 
 ## Import and time
 
-Milestone 1 imports CSV, TSV, NumPy (`.npy`, `.npz`), and WAV. HDF5 is
-planned for milestone 3. The exported Python script must load every
-format the app claims.
+The apps import CSV, TSV, NumPy (`.npy`, `.npz`), and WAV. HDF5 is
+planned for milestone 3. The exported Python script loads every format the
+apps claim.
 
 A session records how time is known. On each signal, `sample_rate_hz` is
 the only rate the engine uses. `rate_origin` is `user`, `file`,
@@ -109,7 +108,7 @@ the digest through `analyzer.spectral_plan().digest()`. Each signal also
 records the time fields above.
 
 A source may be embedded in the session or linked to the original file.
-Whether a new session embeds or links by default is still open. An
+The app asks at the first save and has no default. An
 embedded session replays anywhere and is larger. A record at the Web cap
 of 8,388,608 values gave a 43.7 MB session. A linked session is small.
 Replay then needs the original file and a matching checksum.
