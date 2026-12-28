@@ -560,6 +560,13 @@ impl Document {
                 Err(err) => return err,
             }
         }
+        if start == self.start
+            && stop == self.stop
+            && settings == self.settings
+            && uncertainty == self.uncertainty
+        {
+            return self.ok_state(json!({}));
+        }
         self.maybe_fork_saved();
         self.start = start;
         self.stop = stop;

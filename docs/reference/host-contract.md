@@ -118,7 +118,8 @@ arguments of `SpectrumAnalyzer`: `Jdes`, `Kdes`, `win`, `psll`, `olap`,
 and starts at analytic, 1.
 
 Every edit raises the session revision. The last result stays visible and
-`result.current` becomes false.
+`result.current` becomes false. A `set_analysis` that changes nothing is
+not an edit: the revision, the result and the replay status stay.
 
 ## Engine messages
 

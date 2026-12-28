@@ -1746,3 +1746,22 @@ fn late_reply_for_the_previous_record_is_refused() {
     );
     assert_eq!(current["accepted"], true);
 }
+
+#[test]
+fn an_unchanged_setting_is_not_an_edit() {
+    let bytes = npy_bytes(&sine(16));
+    let mut doc = Document::new(None);
+    import_confirm(&mut doc, "record.npy", &bytes, json!({}));
+    compute_accept(&mut doc);
+    let before = expect_ok(&mut doc, json!({"op": "state"}), &[])["state"].clone();
+    let same = expect_ok(
+        &mut doc,
+        json!({"op": "set_analysis", "start": before["analysis"]["start"],
+            "stop": before["analysis"]["stop"], "settings": before["analysis"]["settings"],
+            "uncertainty": before["analysis"]["uncertainty"]}),
+        &[],
+    );
+    assert_eq!(same["state"], before);
+    let edited = expect_ok(&mut doc, json!({"op": "set_analysis", "start": 1}), &[]);
+    assert_eq!(edited["state"]["result"]["current"], false);
+}
