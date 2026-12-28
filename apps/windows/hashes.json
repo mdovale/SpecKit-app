@@ -1,0 +1,43 @@
+{
+  "python": {
+    "version": "3.14.2",
+    "filename": "python-3.14.2-embed-amd64.zip",
+    "url": "https://www.python.org/ftp/python/3.14.2/python-3.14.2-embed-amd64.zip",
+    "sha256": "f05e28d161c6b15af64a7cb7f08b4a22b3a6b03eee71baee24ea557b3bdd5798",
+    "source": "python.org Windows embeddable package, x64"
+  },
+  "speckit": {
+    "filename": "speckit-1.1.0-py3-none-any.whl",
+    "sha256": "c01b6d41f127c5d953419dd6075bcd0a79fa6789168c26df1db0cf7f1dc0d42a"
+  },
+  "wheels": {
+    "numpy-2.4.6-cp314-cp314-win_amd64.whl": "b507f5c4c1d508876d1819b6bf9a49d365b96320b5d4993426b33a23ca4b8261",
+    "scipy-1.18.0-cp314-cp314-win_amd64.whl": "2d8bbdc6c817f5b4006a54d799d4f5bab6f910193cbb9a1ff310833d4d270f61",
+    "matplotlib-3.10.8-cp314-cp314-win_amd64.whl": "83d282364ea9f3e52363da262ce32a09dfe241e4080dcedda3c0db059d3c1f11",
+    "numba-0.68.1-cp314-cp314-win_amd64.whl": "5d4bd6ff1923d0b32a2208eaf3e1940f4548a13fdba8bd1ee7893b8f4b8f55f8",
+    "llvmlite-0.50.0-cp314-cp314-win_amd64.whl": "7ae211012c6849528a5f7cd17a78d8b2421a2813c7b4184d6c0b2ffa89a7d296",
+    "contourpy-1.4.0-cp314-cp314-win_amd64.whl": "181bea01bc742734ae672fa00c717d855dd35e1f029536406538c52e7b0cd73d",
+    "cycler-0.12.1-py3-none-any.whl": "85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30",
+    "fonttools-4.69.1-cp314-cp314-win_amd64.whl": "84f2d9610b216bd13d2b9a2a26f0e7d31791f4564a7d5a8bc3048919ec2b678a",
+    "kiwisolver-1.5.1-cp314-cp314-win_amd64.whl": "f4167e87b397f273dc2356fcf1eaf50a6bac51e6105f45103ef7129c8efb0255",
+    "packaging-26.4-py3-none-any.whl": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+    "pillow-13.0.0-cp314-cp314-win_amd64.whl": "f7cbb7a64e7ec664775195e4f81923bc8a93d9451b963f844e59118f63147a7a",
+    "pyparsing-3.3.4-py3-none-any.whl": "908d480b884e4c8418067f47abf4c4a90ac920b2b4e9436d6ca18080337b2dac",
+    "python_dateutil-4.0.0-py3-none-any.whl": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+    "tzdata-2026.6-py2.py3-none-any.whl": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec"
+  },
+  "visual_cpp_redist": {
+    "version": "14.52.37025",
+    "source": "Visual Studio VC\\Redist\\MSVC\\<version>\\x64",
+    "files": {
+      "msvcp140.dll": "59d325227321d52b9a523ea401ce6787a5d59f78229a0ff3a6f124e5d3445685",
+      "msvcp140_1.dll": "1c6522f4d005539109aa040f063659704bfda94a224142f50942573cfbcf7ec9",
+      "msvcp140_2.dll": "56318c983acc3914f8523be61f6b1f1c91e6c1ae4b6c531169882aa59baaec6b",
+      "vcomp140.dll": "294397f642d824a97de354aa625f993a97f34d729eca1bde56d5a897ae574888",
+      "concrt140.dll": "8efda0374a4b4df975feeefbea3d86cafdd36802a0144c3d261295bd268071c7"
+    }
+  },
+  "fixture_digest": "8d2f75b3afe7c9f90e032e53cf8a4fa5abb659cb717def1325837126e8a93885",
+  "asd_atol": 1e-11,
+  "asd_rtol": 1e-09
+}
