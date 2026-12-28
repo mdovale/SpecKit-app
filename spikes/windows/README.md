@@ -29,6 +29,10 @@ On the machine that ran `build.ps1` and `check.ps1`:
   a rename fails. Terminating the process releases the file. Closing stdin
   ends the process and releases the file.
 
+The engine process must be started with `MPLCONFIGDIR` pointing at the
+app's own cache folder, because importing SpecKit loads Matplotlib when it
+is installed.
+
 `hashes.json` records the hash of the CPython package, every wheel and the
 Visual C++ files.
 
@@ -87,7 +91,11 @@ copies five runtime files from there and checks each against `hashes.json`.
 It writes `<scratch>\runtime` and `<scratch>\engine-bundle.zip`.
 
 `check.ps1` runs the nine checks. Check 9 deletes the extracted runtime
-and cache folders and leaves the zip.
+and cache folders and leaves the zip. It fails if a Matplotlib profile
+folder is new or if any file in one of those folders was added, removed
+or changed since the snapshot taken before check 1. An unchanged folder
+that was already present is listed as `matplotlib_present_before`. If
+check 9 runs alone and no snapshot exists, any such folder fails it.
 
 To repeat only the relocatable-path, cache, fallback and cancellation
 checks from an empty scratch folder, build first, then:

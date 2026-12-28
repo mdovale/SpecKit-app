@@ -282,6 +282,94 @@ def copy_runtime(source: Path, dest: Path) -> None:
     shutil.copytree(source, dest)
 
 
+def matplotlib_candidate_paths() -> list[Path]:
+    # Use the profile path. A Store tool interpreter can redirect LOCALAPPDATA.
+    profile = Path(os.environ.get("USERPROFILE", ""))
+    return [
+        profile / "AppData" / "Local" / "matplotlib",
+        profile / ".matplotlib",
+        Path(os.environ.get("TEMP", ".")) / "matplotlib",
+    ]
+
+
+def snapshot_matplotlib_path(path: Path) -> dict:
+    if not path.exists():
+        return {"exists": False, "files": []}
+    files = []
+    if path.is_file():
+        info = path.stat()
+        files.append(
+            {
+                "name": path.name,
+                "size": info.st_size,
+                "mtime_ns": str(info.st_mtime_ns),
+            }
+        )
+    else:
+        for item in sorted(
+            path.rglob("*"), key=lambda entry: entry.relative_to(path).as_posix()
+        ):
+            if item.is_file():
+                info = item.stat()
+                files.append(
+                    {
+                        "name": item.relative_to(path).as_posix(),
+                        "size": info.st_size,
+                        "mtime_ns": str(info.st_mtime_ns),
+                    }
+                )
+    return {"exists": True, "files": files}
+
+
+def snapshot_matplotlib() -> dict:
+    return {
+        str(path): snapshot_matplotlib_path(path)
+        for path in matplotlib_candidate_paths()
+    }
+
+
+def matplotlib_snapshot_file(scratch: Path) -> Path:
+    return scratch / "reports" / "matplotlib-before.json"
+
+
+def write_matplotlib_snapshot(scratch: Path) -> None:
+    reports = scratch / "reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    snapshot = {"taken": "before_checks", "paths": snapshot_matplotlib()}
+    matplotlib_snapshot_file(scratch).write_text(
+        json.dumps(snapshot, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def load_matplotlib_snapshot(scratch: Path) -> dict:
+    path = matplotlib_snapshot_file(scratch)
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    # Without an earlier snapshot, any Matplotlib folder counts as left behind.
+    return {"taken": None, "paths": {}}
+
+
+def compare_matplotlib(before: dict, after: dict) -> tuple[list[str], list[str]]:
+    leftovers = []
+    present_before = []
+    for path in matplotlib_candidate_paths():
+        key = str(path)
+        previous = before.get("paths", {}).get(key, {"exists": False, "files": []})
+        current = after.get(key, {"exists": False, "files": []})
+        if not previous["exists"] and not current["exists"]:
+            continue
+        unchanged = (
+            previous["exists"]
+            and current["exists"]
+            and previous["files"] == current["files"]
+        )
+        if unchanged:
+            present_before.append(key)
+            continue
+        leftovers.append(key)
+    return leftovers, present_before
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scratch", required=True, type=Path)
@@ -676,6 +764,7 @@ def check_removal(runtime: Path, scratch: Path) -> dict:
         scratch / "cache-readonly",
         scratch / "cache-cancel",
     ]
+    snapshot = load_matplotlib_snapshot(scratch)
     set_readonly(runtime, False)
     if runtime.exists():
         shutil.rmtree(runtime)
@@ -692,16 +781,7 @@ def check_removal(runtime: Path, scratch: Path) -> dict:
         if path.is_dir():
             shutil.rmtree(path)
 
-    leftovers = []
-    # Use the profile path. A Store tool interpreter can redirect LOCALAPPDATA.
-    local = Path(os.environ.get("USERPROFILE", "")) / "AppData" / "Local"
-    for candidate in (
-        local / "matplotlib",
-        Path(os.environ.get("USERPROFILE", "")) / ".matplotlib",
-        Path(os.environ.get("TEMP", ".")) / "matplotlib",
-    ):
-        if candidate.exists():
-            leftovers.append(str(candidate))
+    leftovers, present_before = compare_matplotlib(snapshot, snapshot_matplotlib())
     zip_path = scratch / "engine-bundle.zip"
     passed = (not runtime.exists()) and zip_path.exists() and not leftovers
     return {
@@ -709,6 +789,8 @@ def check_removal(runtime: Path, scratch: Path) -> dict:
         "runtime_removed": not runtime.exists(),
         "zip_left": zip_path.exists(),
         "matplotlib_leftovers": leftovers,
+        "matplotlib_present_before": present_before,
+        "matplotlib_snapshot": snapshot.get("taken"),
     }
 
 
@@ -719,6 +801,8 @@ def main() -> None:
     selected = {item.strip() for item in args.checks.split(",") if item.strip()}
     reports = scratch / "reports"
     reports.mkdir(parents=True, exist_ok=True)
+    if selected - {"9"} and not matplotlib_snapshot_file(scratch).is_file():
+        write_matplotlib_snapshot(scratch)
     results = {}
     mapping = {
         "1": lambda: check_parity(runtime, scratch, args.reference),
