@@ -119,6 +119,9 @@ fn sample_session() -> Session {
             n_samples: 3,
             sample_rate_hz: 20.0,
             rate_origin: RateOrigin::User,
+            time_column: None,
+            sample_interval_s: None,
+            start_time: None,
             unit: "V".into(),
             gain: 1.0,
             offset: 0.0,
@@ -439,6 +442,7 @@ fn mutate_and_probe(label: &str, valid: &[u8], format: SourceFormat, session: bo
     let session_limits = SessionLimits::new(64 * 1024, 128 * 1024);
     let options = DecodeOptions {
         sample_rate_hz: Some(20.0),
+        sample_interval_s: None,
         time_column: None,
         csv_header: CsvHeader::Detect,
     };
@@ -494,4 +498,232 @@ fn mutated_files_never_panic_or_exceed_limits() {
 
     let session = write_session(&sample_session()).unwrap();
     mutate_and_probe("session", &session, SourceFormat::Npy, true);
+}
+
+fn rewrite_session_json(session: &Session, edit: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
+    let written = write_session(session).unwrap();
+    let loaded = read_session(&written, &session_limits()).unwrap();
+    let mut value = serde_json::to_value(&loaded.manifest).unwrap();
+    edit(&mut value);
+    let json = serde_json::to_vec(&value).unwrap();
+    let npy = write_f64_le(&[1.0, 2.0, 3.0]);
+    zip_members(&[
+        ("session.json", &json, CompressionMethod::Deflated),
+        (
+            "sources/src-1/record.bin",
+            b"abc",
+            CompressionMethod::Deflated,
+        ),
+        ("results/an-1/asd.npy", &npy, CompressionMethod::Deflated),
+    ])
+}
+
+fn csv_session() -> Session {
+    let mut session = sample_session();
+    session.manifest.sources[0].format = SourceFormat::Csv;
+    session.manifest.sources[0].original_name = "table.csv".into();
+    session.manifest.sources[0].storage = Storage::Embedded {
+        member: "sources/src-1/table.csv".into(),
+    };
+    session.manifest.signals[0].channel = Some("x".into());
+    session
+}
+
+fn wav_session() -> Session {
+    let mut session = sample_session();
+    session.manifest.sources[0].format = SourceFormat::Wav;
+    session.manifest.signals[0].rate_origin = RateOrigin::File;
+    session
+}
+
+#[test]
+fn session_rejects_schema_0() {
+    let archive = rewrite_session_json(&sample_session(), |value| {
+        value["schema"] = "speckit-session-spike/0".into();
+    });
+    let err = read_session(&archive, &session_limits()).unwrap_err();
+    assert!(
+        matches!(&err, SessionError::UnsupportedSchema { found } if found == "speckit-session-spike/0"),
+        "{err:?}"
+    );
+
+    let mut session = sample_session();
+    session.manifest.schema = "speckit-session-spike/0".into();
+    let err = write_session(&session).unwrap_err();
+    assert!(matches!(err, SessionError::UnsupportedSchema { .. }));
+}
+
+#[test]
+fn interval_origin_requires_the_interval_and_the_exact_rate() {
+    let mut session = sample_session();
+    session.manifest.signals[0].rate_origin = RateOrigin::Interval;
+    session.manifest.signals[0].sample_interval_s = Some(0.05);
+    session.manifest.signals[0].sample_rate_hz = 1.0 / 0.05;
+    write_session(&session).expect("interval 0.05 s gives rate 20 Hz");
+
+    let mut missing = sample_session();
+    missing.manifest.signals[0].rate_origin = RateOrigin::Interval;
+    let err = write_session(&missing).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+
+    let mut extra = sample_session();
+    extra.manifest.signals[0].sample_interval_s = Some(0.05);
+    let err = write_session(&extra).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+
+    let mut zero = sample_session();
+    zero.manifest.signals[0].rate_origin = RateOrigin::Interval;
+    zero.manifest.signals[0].sample_interval_s = Some(0.0);
+    zero.manifest.signals[0].sample_rate_hz = 20.0;
+    let err = write_session(&zero).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+
+    let mut mismatch = sample_session();
+    mismatch.manifest.signals[0].rate_origin = RateOrigin::Interval;
+    mismatch.manifest.signals[0].sample_interval_s = Some(0.05);
+    mismatch.manifest.signals[0].sample_rate_hz = 20.0_f64.next_up();
+    let err = write_session(&mismatch).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+
+    let mut tiny = sample_session();
+    tiny.manifest.signals[0].rate_origin = RateOrigin::Interval;
+    tiny.manifest.signals[0].sample_interval_s = Some(1e-320);
+    tiny.manifest.signals[0].sample_rate_hz = 1.0 / 1e-320;
+    let err = write_session(&tiny).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+    let SessionError::Malformed { reason } = err else {
+        panic!("expected a malformed session");
+    };
+    assert!(
+        reason.contains("finite sample rate") || reason.contains("too small"),
+        "tiny interval must be refused as an unusable rate, got {reason}"
+    );
+}
+
+#[test]
+fn timestamps_origin_requires_a_time_column() {
+    let mut session = csv_session();
+    session.manifest.signals[0].rate_origin = RateOrigin::Timestamps;
+    let err = write_session(&session).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+
+    session.manifest.signals[0].time_column = Some("t".into());
+    write_session(&session).expect("timestamps with a time column");
+}
+
+#[test]
+fn time_column_is_csv_or_tsv_and_differs_from_channel() {
+    let mut npy = sample_session();
+    npy.manifest.signals[0].time_column = Some("t".into());
+    let err = write_session(&npy).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+
+    let mut same = csv_session();
+    same.manifest.signals[0].time_column = Some("x".into());
+    same.manifest.signals[0].channel = Some("x".into());
+    let err = write_session(&same).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+
+    let mut user_and_time = csv_session();
+    user_and_time.manifest.signals[0].rate_origin = RateOrigin::User;
+    user_and_time.manifest.signals[0].time_column = Some("t".into());
+    write_session(&user_and_time).expect("a user rate may sit beside a time column");
+}
+
+#[test]
+fn time_column_and_start_time_cannot_both_be_present() {
+    let mut session = csv_session();
+    session.manifest.signals[0].time_column = Some("t".into());
+    session.manifest.signals[0].start_time = Some(StartTime::Seconds { value: 0.0 });
+    let err = write_session(&session).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+}
+
+#[test]
+fn start_time_rejects_nonfinite_seconds_and_malformed_timestamps() {
+    let mut seconds = sample_session();
+    seconds.manifest.signals[0].start_time = Some(StartTime::Seconds {
+        value: f64::INFINITY,
+    });
+    let err = write_session(&seconds).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+
+    let mut stamp = sample_session();
+    stamp.manifest.signals[0].start_time = Some(StartTime::Timestamp {
+        value: "2026-12-27T17:57:00".into(),
+    });
+    let err = write_session(&stamp).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+
+    let mut ok = sample_session();
+    ok.manifest.signals[0].start_time = Some(StartTime::Timestamp {
+        value: "2026-12-27T17:57:00Z".into(),
+    });
+    write_session(&ok).expect("RFC 3339 start time");
+
+    let mut relative = sample_session();
+    relative.manifest.signals[0].start_time = Some(StartTime::Seconds { value: 0.0 });
+    write_session(&relative).expect("finite seconds start time");
+}
+
+#[test]
+fn rate_origin_must_match_the_source_format() {
+    write_session(&sample_session()).expect("npy with a user rate");
+    write_session(&wav_session()).expect("wav with the file rate");
+
+    let mut npy_file = sample_session();
+    npy_file.manifest.signals[0].rate_origin = RateOrigin::File;
+    let err = write_session(&npy_file).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+    let SessionError::Malformed { reason } = err else {
+        panic!("expected a malformed session");
+    };
+    assert!(
+        reason.contains("file") && reason.contains("wav"),
+        "npy rewritten to file must be refused, got {reason}"
+    );
+
+    let rewritten_npy = rewrite_session_json(&sample_session(), |value| {
+        value["signals"][0]["rate_origin"] = "file".into();
+    });
+    let err = read_session(&rewritten_npy, &session_limits()).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+
+    let mut wav_user = wav_session();
+    wav_user.manifest.signals[0].rate_origin = RateOrigin::User;
+    let err = write_session(&wav_user).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+    let SessionError::Malformed { reason } = err else {
+        panic!("expected a malformed session");
+    };
+    assert!(
+        reason.contains("wav") && reason.contains("file"),
+        "wav rewritten to user must be refused, got {reason}"
+    );
+
+    let rewritten_wav = rewrite_session_json(&wav_session(), |value| {
+        value["signals"][0]["rate_origin"] = "user".into();
+    });
+    let err = read_session(&rewritten_wav, &session_limits()).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+
+    let mut csv_file = csv_session();
+    csv_file.manifest.signals[0].rate_origin = RateOrigin::File;
+    let err = write_session(&csv_file).unwrap_err();
+    assert!(matches!(err, SessionError::Malformed { .. }), "{err:?}");
+
+    let mut hdf5 = sample_session();
+    hdf5.manifest.sources[0].format = SourceFormat::Hdf5;
+    write_session(&hdf5).expect("hdf5 keeps the current origin check");
+}
+
+#[test]
+fn written_signal_keeps_null_time_fields() {
+    let bytes = write_session(&sample_session()).unwrap();
+    let loaded = read_session(&bytes, &session_limits()).unwrap();
+    let value = serde_json::to_value(&loaded.manifest.signals[0]).unwrap();
+    assert_eq!(value["time_column"], serde_json::Value::Null);
+    assert_eq!(value["sample_interval_s"], serde_json::Value::Null);
+    assert_eq!(value["start_time"], serde_json::Value::Null);
+    assert_eq!(loaded.manifest.schema, "speckit-session-spike/1");
 }

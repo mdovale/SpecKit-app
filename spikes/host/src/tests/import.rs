@@ -17,6 +17,7 @@ fn limits() -> Limits {
 fn user_rate() -> DecodeOptions {
     DecodeOptions {
         sample_rate_hz: Some(20.0),
+        sample_interval_s: None,
         time_column: None,
         csv_header: CsvHeader::Detect,
     }
@@ -412,6 +413,7 @@ fn csv_header_time_column_and_exact_parse() {
     let text = "t,x\n0.0,1.5\n0.05,2.5\n0.10,3.5\n";
     let options = DecodeOptions {
         sample_rate_hz: None,
+        sample_interval_s: None,
         time_column: Some("t".into()),
         csv_header: CsvHeader::Present,
     };
@@ -435,6 +437,7 @@ fn csv_reports_gaps_and_nonuniform_timestamps() {
     let text = "t,x\n0.0,1\n1.0,2\n2.0,3\n5.0,4\n6.5,5\n";
     let options = DecodeOptions {
         sample_rate_hz: Some(1.0),
+        sample_interval_s: None,
         time_column: Some("t".into()),
         csv_header: CsvHeader::Present,
     };
@@ -458,6 +461,7 @@ fn csv_rejects_inexact_integer() {
     let text = "9007199254740993\n";
     let options = DecodeOptions {
         sample_rate_hz: Some(1.0),
+        sample_interval_s: None,
         time_column: None,
         csv_header: CsvHeader::Absent,
     };
@@ -470,6 +474,7 @@ fn tsv_without_header() {
     let text = "1.0\t2.0\n3.0\t4.0\n";
     let options = DecodeOptions {
         sample_rate_hz: Some(8.0),
+        sample_interval_s: None,
         time_column: None,
         csv_header: CsvHeader::Absent,
     };
@@ -672,6 +677,7 @@ fn csv_strips_utf8_bom_and_caps_before_storing_every_cell() {
     bytes.extend_from_slice(b"1.0\n2.0\n");
     let options = DecodeOptions {
         sample_rate_hz: Some(1.0),
+        sample_interval_s: None,
         time_column: None,
         csv_header: CsvHeader::Absent,
     };
@@ -887,6 +893,7 @@ fn timestamp_rate_uses_the_whole_span() {
     }
     let options = DecodeOptions {
         sample_rate_hz: None,
+        sample_interval_s: None,
         time_column: Some("t".into()),
         csv_header: CsvHeader::Present,
     };
@@ -915,6 +922,7 @@ fn unix_timestamps_use_float64_spacing_and_still_flag_one_percent_error() {
     }
     let options = DecodeOptions {
         sample_rate_hz: None,
+        sample_interval_s: None,
         time_column: Some("t".into()),
         csv_header: CsvHeader::Present,
     };
@@ -927,9 +935,111 @@ fn unix_timestamps_use_float64_spacing_and_still_flag_one_percent_error() {
     );
 }
 
+#[test]
+fn interval_sets_rate_to_the_reciprocal() {
+    let bytes = npy_v1("<f8", false, "(3,)", &f8_payload(&[1.0, 2.0, 3.0]));
+    let options = DecodeOptions {
+        sample_rate_hz: None,
+        sample_interval_s: Some(0.05),
+        time_column: None,
+        csv_header: CsvHeader::Detect,
+    };
+    let inspection = inspect(&bytes, SourceFormat::Npy, &limits(), &options).unwrap();
+    assert_eq!(inspection.sample_rate_hz, 1.0 / 0.05);
+    assert_eq!(inspection.rate_origin, RateOrigin::Interval);
+}
+
+#[test]
+fn rate_and_interval_together_are_refused() {
+    let bytes = npy_v1("<f8", false, "(1,)", &f8_payload(&[1.0]));
+    let options = DecodeOptions {
+        sample_rate_hz: Some(20.0),
+        sample_interval_s: Some(0.05),
+        time_column: None,
+        csv_header: CsvHeader::Detect,
+    };
+    let err = inspect(&bytes, SourceFormat::Npy, &limits(), &options).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            ImportError::Malformed { .. } | ImportError::MissingSampleRate { .. }
+        ),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn interval_must_be_finite_and_positive() {
+    let bytes = npy_v1("<f8", false, "(1,)", &f8_payload(&[1.0]));
+    for interval in [0.0, -0.05, f64::NAN, f64::INFINITY] {
+        let options = DecodeOptions {
+            sample_rate_hz: None,
+            sample_interval_s: Some(interval),
+            time_column: None,
+            csv_header: CsvHeader::Detect,
+        };
+        let err = inspect(&bytes, SourceFormat::Npy, &limits(), &options).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ImportError::Malformed { .. } | ImportError::MissingSampleRate { .. }
+            ),
+            "interval {interval} must be refused, got {err:?}"
+        );
+    }
+}
+
+#[test]
+fn interval_whose_reciprocal_is_infinite_is_refused() {
+    let bytes = npy_v1("<f8", false, "(1,)", &f8_payload(&[1.0]));
+    let options = DecodeOptions {
+        sample_rate_hz: None,
+        sample_interval_s: Some(1e-320),
+        time_column: None,
+        csv_header: CsvHeader::Detect,
+    };
+    let err = inspect(&bytes, SourceFormat::Npy, &limits(), &options).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            ImportError::Malformed { .. } | ImportError::MissingSampleRate { .. }
+        ),
+        "interval 1e-320 must be refused, got {err:?}"
+    );
+}
+
+#[test]
+fn csv_interval_wins_over_a_time_column() {
+    let text = "t,x\n0.0,1.5\n0.05,2.5\n0.10,3.5\n";
+    let options = DecodeOptions {
+        sample_rate_hz: None,
+        sample_interval_s: Some(0.1),
+        time_column: Some("t".into()),
+        csv_header: CsvHeader::Present,
+    };
+    let inspection = inspect(text.as_bytes(), SourceFormat::Csv, &limits(), &options).unwrap();
+    assert_eq!(inspection.sample_rate_hz, 1.0 / 0.1);
+    assert_eq!(inspection.rate_origin, RateOrigin::Interval);
+}
+
+#[test]
+fn wav_keeps_the_file_rate_when_an_interval_is_supplied() {
+    let bytes = write_pcm16_mono(16_000, &[0, 1, -1, 2]);
+    let options = DecodeOptions {
+        sample_rate_hz: None,
+        sample_interval_s: Some(0.05),
+        time_column: None,
+        csv_header: CsvHeader::Detect,
+    };
+    let inspection = inspect(&bytes, SourceFormat::Wav, &limits(), &options).unwrap();
+    assert_eq!(inspection.sample_rate_hz, 16_000.0);
+    assert_eq!(inspection.rate_origin, RateOrigin::File);
+}
+
 fn csv_options(header: CsvHeader) -> DecodeOptions {
     DecodeOptions {
         sample_rate_hz: Some(1.0),
+        sample_interval_s: None,
         time_column: None,
         csv_header: header,
     }

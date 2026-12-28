@@ -53,9 +53,11 @@ fn decode_options(
     sample_rate_hz: Option<f64>,
     time_column: Option<String>,
     csv_header: Option<&str>,
+    sample_interval_s: Option<f64>,
 ) -> PyResult<DecodeOptions> {
     Ok(DecodeOptions {
         sample_rate_hz,
+        sample_interval_s,
         time_column,
         csv_header: parse_csv_header(csv_header)?,
     })
@@ -96,6 +98,7 @@ fn rate_origin_name(origin: spike_format::session::RateOrigin) -> &'static str {
         spike_format::session::RateOrigin::User => "user",
         spike_format::session::RateOrigin::File => "file",
         spike_format::session::RateOrigin::Timestamps => "timestamps",
+        spike_format::session::RateOrigin::Interval => "interval",
     }
 }
 
@@ -339,7 +342,7 @@ fn build_page(
 
 /// Inspect source bytes. Returns JSON with format, checksum, channels and findings.
 #[pyfunction]
-#[pyo3(signature = (bytes, format, max_decoded_values, sample_rate_hz=None, time_column=None, csv_header=None))]
+#[pyo3(signature = (bytes, format, max_decoded_values, sample_rate_hz=None, time_column=None, csv_header=None, sample_interval_s=None))]
 fn inspect(
     bytes: &[u8],
     format: &str,
@@ -347,12 +350,13 @@ fn inspect(
     sample_rate_hz: Option<f64>,
     time_column: Option<String>,
     csv_header: Option<&str>,
+    sample_interval_s: Option<f64>,
 ) -> PyResult<String> {
     let inspection = host_inspect(
         bytes,
         parse_format(format)?,
         &Limits::new(max_decoded_values),
-        &decode_options(sample_rate_hz, time_column, csv_header)?,
+        &decode_options(sample_rate_hz, time_column, csv_header, sample_interval_s)?,
     )
     .map_err(spike_err)?;
     serde_json::to_string(&inspection_json(&inspection)).map_err(spike_err)
@@ -361,7 +365,7 @@ fn inspect(
 /// Decode one channel as little-endian float64 bytes.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (bytes, format, max_decoded_values, channel=None, sample_rate_hz=None, time_column=None, csv_header=None))]
+#[pyo3(signature = (bytes, format, max_decoded_values, channel=None, sample_rate_hz=None, time_column=None, csv_header=None, sample_interval_s=None))]
 fn decode_channel<'py>(
     py: Python<'py>,
     bytes: &[u8],
@@ -371,13 +375,14 @@ fn decode_channel<'py>(
     sample_rate_hz: Option<f64>,
     time_column: Option<String>,
     csv_header: Option<&str>,
+    sample_interval_s: Option<f64>,
 ) -> PyResult<Bound<'py, PyBytes>> {
     let values = host_decode(
         bytes,
         parse_format(format)?,
         channel,
         &Limits::new(max_decoded_values),
-        &decode_options(sample_rate_hz, time_column, csv_header)?,
+        &decode_options(sample_rate_hz, time_column, csv_header, sample_interval_s)?,
     )
     .map_err(spike_err)?;
     Ok(PyBytes::new(py, &f64_to_le(&values)))

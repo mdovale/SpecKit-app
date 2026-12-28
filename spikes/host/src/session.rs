@@ -9,7 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::{Cursor, Write};
 
-use spike_format::session::{Backend, CachedArray, Engine, Manifest, SCHEMA, Source, Storage};
+use spike_format::session::{
+    Backend, CachedArray, Engine, Manifest, RateOrigin, SCHEMA, Source, SourceFormat, StartTime,
+    Storage, is_rfc3339,
+};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
@@ -529,6 +532,12 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), SessionError> {
                 id: signal.source_id.clone(),
             });
         }
+        let source = manifest
+            .sources
+            .iter()
+            .find(|item| item.id == signal.source_id)
+            .expect("source id checked");
+        validate_signal_time(signal, source)?;
         if !signal.sample_rate_hz.is_finite() || signal.sample_rate_hz <= 0.0 {
             return Err(SessionError::Malformed {
                 reason: format!("signal '{}' has no usable sample rate", signal.id),
@@ -624,6 +633,124 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), SessionError> {
                 id: figure.analysis_id.clone(),
             });
         }
+    }
+    Ok(())
+}
+
+fn validate_signal_time(
+    signal: &spike_format::session::Signal,
+    source: &Source,
+) -> Result<(), SessionError> {
+    match source.format {
+        SourceFormat::Wav => {
+            if signal.rate_origin != RateOrigin::File {
+                return Err(SessionError::Malformed {
+                    reason: format!(
+                        "signal '{}' wav sources allow only rate_origin file",
+                        signal.id
+                    ),
+                });
+            }
+        }
+        SourceFormat::Hdf5 => {}
+        _ => {
+            if signal.rate_origin == RateOrigin::File {
+                return Err(SessionError::Malformed {
+                    reason: format!(
+                        "signal '{}' rate_origin file is valid only for wav sources",
+                        signal.id
+                    ),
+                });
+            }
+        }
+    }
+    let interval_present = signal.sample_interval_s.is_some();
+    if (signal.rate_origin == RateOrigin::Interval) != interval_present {
+        return Err(SessionError::Malformed {
+            reason: format!(
+                "signal '{}' rate_origin interval is required exactly when sample_interval_s is present",
+                signal.id
+            ),
+        });
+    }
+    if let Some(interval) = signal.sample_interval_s {
+        if !interval.is_finite() || interval <= 0.0 {
+            return Err(SessionError::Malformed {
+                reason: format!(
+                    "signal '{}' sample_interval_s must be a finite number greater than 0",
+                    signal.id
+                ),
+            });
+        }
+        if !(1.0 / interval).is_finite() {
+            return Err(SessionError::Malformed {
+                reason: format!(
+                    "signal '{}' sample_interval_s is too small to give a finite sample rate",
+                    signal.id
+                ),
+            });
+        }
+        if signal.sample_rate_hz != 1.0 / interval {
+            return Err(SessionError::Malformed {
+                reason: format!(
+                    "signal '{}' sample_rate_hz must equal 1.0 / sample_interval_s",
+                    signal.id
+                ),
+            });
+        }
+    }
+    if signal.rate_origin == RateOrigin::Timestamps && signal.time_column.is_none() {
+        return Err(SessionError::Malformed {
+            reason: format!(
+                "signal '{}' rate_origin timestamps requires time_column",
+                signal.id
+            ),
+        });
+    }
+    if let Some(time_column) = &signal.time_column {
+        if !matches!(source.format, SourceFormat::Csv | SourceFormat::Tsv) {
+            return Err(SessionError::Malformed {
+                reason: format!(
+                    "signal '{}' time_column is allowed only for csv or tsv sources",
+                    signal.id
+                ),
+            });
+        }
+        if signal.channel.as_deref() == Some(time_column.as_str()) {
+            return Err(SessionError::Malformed {
+                reason: format!(
+                    "signal '{}' time_column must differ from channel",
+                    signal.id
+                ),
+            });
+        }
+        if signal.start_time.is_some() {
+            return Err(SessionError::Malformed {
+                reason: format!(
+                    "signal '{}' cannot store both time_column and start_time",
+                    signal.id
+                ),
+            });
+        }
+    }
+    match &signal.start_time {
+        Some(StartTime::Seconds { value }) if !value.is_finite() => {
+            return Err(SessionError::Malformed {
+                reason: format!(
+                    "signal '{}' start_time seconds must be a finite float64",
+                    signal.id
+                ),
+            });
+        }
+        Some(StartTime::Timestamp { value }) if !is_rfc3339(value) => {
+            return Err(SessionError::Malformed {
+                reason: format!(
+                    "signal '{}' start_time timestamp must be RFC 3339 with Z or a numeric offset",
+                    signal.id
+                ),
+            });
+        }
+        _ => {}
     }
     Ok(())
 }

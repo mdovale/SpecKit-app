@@ -58,6 +58,8 @@ pub enum CsvHeader {
 pub struct DecodeOptions {
     /// Sample rate supplied by the caller. WAV files ignore this and use the file.
     pub sample_rate_hz: Option<f64>,
+    /// Sample interval supplied by the caller. WAV files ignore this and use the file.
+    pub sample_interval_s: Option<f64>,
     /// CSV/TSV time column name or index.
     pub time_column: Option<String>,
     pub csv_header: CsvHeader,
@@ -123,6 +125,7 @@ pub fn inspect(
     limits: &Limits,
     options: &DecodeOptions,
 ) -> Result<Inspection, ImportError> {
+    check_rate_options(options)?;
     let sha256 = sha256_hex(bytes);
     match format {
         SourceFormat::Hdf5 => Err(ImportError::Unsupported {
@@ -146,6 +149,7 @@ pub fn decode_channel(
     limits: &Limits,
     options: &DecodeOptions,
 ) -> Result<Vec<f64>, ImportError> {
+    check_rate_options(options)?;
     match format {
         SourceFormat::Hdf5 => Err(ImportError::Unsupported {
             reason: "HDF5 is out of scope".into(),
@@ -169,7 +173,8 @@ fn inspect_npy(
     check_cap(count, limits.max_decoded_values)?;
     check_cap(npy::channel_count(&header), limits.max_decoded_values)?;
     let channels = npy_channel_infos(&header);
-    let sample_rate_hz = require_user_rate(options, "this .npy file does not store a sample rate")?;
+    let (sample_rate_hz, rate_origin) =
+        require_user_rate(options, "this .npy file does not store a sample rate")?;
     let flat = npy::decode_all(bytes, &header)?;
     let mut findings = Vec::new();
     let extremes = findings::integer_extremes(header.dtype.kind);
@@ -187,7 +192,7 @@ fn inspect_npy(
         channels,
         decoded_value_count: count,
         sample_rate_hz,
-        rate_origin: RateOrigin::User,
+        rate_origin,
         findings,
     })
 }
@@ -247,14 +252,15 @@ fn inspect_npz(
         }
         channels.extend(infos);
     }
-    let sample_rate_hz = require_user_rate(options, "this .npz file does not store a sample rate")?;
+    let (sample_rate_hz, rate_origin) =
+        require_user_rate(options, "this .npz file does not store a sample rate")?;
     Ok(Inspection {
         format: SourceFormat::Npz,
         sha256,
         channels,
         decoded_value_count: total,
         sample_rate_hz,
-        rate_origin: RateOrigin::User,
+        rate_origin,
         findings,
     })
 }
@@ -582,16 +588,48 @@ fn check_cap(requested: u64, allowed: u64) -> Result<(), ImportError> {
     }
 }
 
-fn require_user_rate(options: &DecodeOptions, needed: &str) -> Result<f64, ImportError> {
-    match options.sample_rate_hz {
-        Some(rate) if rate.is_finite() && rate > 0.0 => Ok(rate),
-        Some(_) => Err(ImportError::MissingSampleRate {
-            needed: "sample rate must be a finite number greater than 0".into(),
-        }),
-        None => Err(ImportError::MissingSampleRate {
-            needed: needed.to_string(),
-        }),
+fn check_rate_options(options: &DecodeOptions) -> Result<(), ImportError> {
+    if options.sample_rate_hz.is_some() && options.sample_interval_s.is_some() {
+        return Err(ImportError::Malformed {
+            reason: "sample rate and sample interval cannot both be supplied".into(),
+        });
     }
+    Ok(())
+}
+
+fn require_user_rate(
+    options: &DecodeOptions,
+    needed: &str,
+) -> Result<(f64, RateOrigin), ImportError> {
+    if let Some(rate) = options.sample_rate_hz {
+        if rate.is_finite() && rate > 0.0 {
+            return Ok((rate, RateOrigin::User));
+        }
+        return Err(ImportError::MissingSampleRate {
+            needed: "sample rate must be a finite number greater than 0".into(),
+        });
+    }
+    if let Some(interval) = options.sample_interval_s {
+        return interval_rate(interval);
+    }
+    Err(ImportError::MissingSampleRate {
+        needed: needed.to_string(),
+    })
+}
+
+fn interval_rate(interval: f64) -> Result<(f64, RateOrigin), ImportError> {
+    if interval.is_finite() && interval > 0.0 {
+        let rate = 1.0 / interval;
+        if rate.is_finite() {
+            return Ok((rate, RateOrigin::Interval));
+        }
+        return Err(ImportError::MissingSampleRate {
+            needed: "sample interval is too small to give a finite sample rate".into(),
+        });
+    }
+    Err(ImportError::MissingSampleRate {
+        needed: "sample interval must be a finite number greater than 0".into(),
+    })
 }
 
 fn table_rate(
@@ -607,9 +645,13 @@ fn table_rate(
             needed: "sample rate must be a finite number greater than 0".into(),
         });
     }
+    if let Some(interval) = options.sample_interval_s {
+        return interval_rate(interval);
+    }
     let Some(index) = time_index else {
         return Err(ImportError::MissingSampleRate {
-            needed: "CSV/TSV needs a sample rate or a time column of timestamps in seconds".into(),
+            needed: "CSV/TSV needs a sample rate, a sample interval, or a time column of timestamps in seconds"
+                .into(),
         });
     };
     let times = &table.columns[index];

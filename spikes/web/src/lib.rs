@@ -52,6 +52,7 @@ fn parse_csv_header(name: &str) -> Result<CsvHeader, JsError> {
 #[derive(Deserialize)]
 struct DecodeOptionsJson {
     sample_rate_hz: Option<f64>,
+    sample_interval_s: Option<f64>,
     time_column: Option<String>,
     #[serde(default)]
     csv_header: String,
@@ -64,6 +65,7 @@ fn parse_options(text: &str) -> Result<DecodeOptions, JsError> {
     let parsed: DecodeOptionsJson = serde_json::from_str(text).map_err(js_err)?;
     Ok(DecodeOptions {
         sample_rate_hz: parsed.sample_rate_hz,
+        sample_interval_s: parsed.sample_interval_s,
         time_column: parsed.time_column,
         csv_header: parse_csv_header(&parsed.csv_header)?,
     })
@@ -162,6 +164,7 @@ fn inspection_json(inspection: &Inspection) -> Value {
             spike_format::session::RateOrigin::User => "user",
             spike_format::session::RateOrigin::File => "file",
             spike_format::session::RateOrigin::Timestamps => "timestamps",
+            spike_format::session::RateOrigin::Interval => "interval",
         },
         "findings": inspection.findings.iter().map(finding_json).collect::<Vec<_>>(),
     })
@@ -629,4 +632,10 @@ pub fn host_heap_bytes() -> u64 {
 #[wasm_bindgen]
 pub fn request_schema() -> String {
     spike_host::REQUEST_SCHEMA.to_string()
+}
+
+/// True when `text` is a strict RFC 3339 timestamp with `Z` or a numeric offset.
+#[wasm_bindgen]
+pub fn is_rfc3339(text: &str) -> bool {
+    spike_format::session::is_rfc3339(text)
 }

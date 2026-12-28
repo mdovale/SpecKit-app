@@ -2,8 +2,8 @@
 
 These prototypes answer packaging and portability questions before product
 work starts. They are not the app, and nothing here is ready to install.
-Files they write use the schema `speckit-session-spike/0`, which later
-versions do not promise to read.
+Files they write use the schema `speckit-session-spike/1`, which later
+versions do not promise to read. Readers reject `speckit-session-spike/0`.
 
 | Directory | Question it answers |
 |---|---|
