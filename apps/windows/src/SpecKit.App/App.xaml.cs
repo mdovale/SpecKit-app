@@ -32,7 +32,7 @@ public partial class App : Application
     {
         string? openPath = null;
         string[] command = Environment.GetCommandLineArgs();
-        if (command.Length > 1 && File.Exists(command[1]))
+        if (command.Length > 1)
         {
             openPath = command[1];
         }

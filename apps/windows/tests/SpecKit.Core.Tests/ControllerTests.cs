@@ -482,6 +482,15 @@ public class ControllerTests : IAsyncLifetime
     });
 
     [Fact]
+    public Task A_path_that_does_not_exist_shows_an_error() => UiThread.Run(async () =>
+    {
+        var screen = new ScriptedScreen();
+        using var controller = await Start(screen);
+        await controller.OpenPathAsync(Path.Combine(_root, "nowhere.speckitsession"));
+        Assert.True(screen.ErrorOpen);
+    });
+
+    [Fact]
     public Task The_view_is_only_touched_on_the_interface_thread() => UiThread.Run(async () =>
     {
         int thread = Environment.CurrentManagedThreadId;
